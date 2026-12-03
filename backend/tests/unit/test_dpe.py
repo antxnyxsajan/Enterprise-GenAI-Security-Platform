@@ -17,6 +17,7 @@ from app.dpe import (
     PIIAnonymizer,
     PIIEntityMatch,
     default_redaction_token,
+    detect_credentials,
 )
 
 HAS_PRESIDIO = (
@@ -80,7 +81,7 @@ class DeterministicStubAnalyzer:
                 )
             )
 
-        return matches + self.predefined_matches
+        return matches + self.predefined_matches + detect_credentials(text, entities=entities)
 
 
 class DeterministicStubAnonymizer:
@@ -212,6 +213,105 @@ class TestDPEServiceOrchestration(unittest.TestCase):
         )
 
 
+class TestCredentialRecognizers(unittest.TestCase):
+    """Tests custom password, passphrase, and API key recognizers."""
+
+    def test_natural_language_password_redacted_preserving_context(self):
+        """Natural-language 'my password is <secret>' redacts only the password value"""
+        dpe = DataProtectionEngine(
+            analyzer=DeterministicStubAnalyzer(),
+            anonymizer=DeterministicStubAnonymizer(),
+        )
+        result = dpe.evaluate_sync("My password is Hunter2!. Please help me reset it.")
+        self.assertTrue(result.has_pii)
+        self.assertIn("PASSWORD", result.entities_found)
+        self.assertEqual(
+            result.anonymized_text,
+            "My password is <PASSWORD_REDACTED>. Please help me reset it.",
+        )
+
+    def test_kv_and_quoted_passwords_redacted(self):
+        """Explicit key-value and quoted passwords (pwd=, password:) are redacted accurately"""
+        dpe = DataProtectionEngine(
+            analyzer=DeterministicStubAnalyzer(),
+            anonymizer=DeterministicStubAnonymizer(),
+        )
+        result = dpe.evaluate_sync('Login with user=admin pwd=S3cr3tPass! and passcode: "998877".')
+        self.assertTrue(result.has_pii)
+        self.assertEqual(result.entity_counts.get("PASSWORD"), 2)
+        self.assertEqual(
+            result.anonymized_text,
+            'Login with user=admin pwd=<PASSWORD_REDACTED> and passcode: "<PASSWORD_REDACTED>".',
+        )
+
+    def test_natural_language_password_prose_not_falsely_redacted(self):
+        """Benign prose like 'my password is not working' does NOT trigger false positives"""
+        dpe = DataProtectionEngine(
+            analyzer=DeterministicStubAnalyzer(),
+            anonymizer=DeterministicStubAnonymizer(),
+        )
+        for prose in (
+            "My password is not working after the update.",
+            "The user password is expired and needs a reset.",
+            "What makes a password strong?",
+        ):
+            result = dpe.evaluate_sync(prose)
+            self.assertFalse(result.has_pii, f"False positive on benign prose: {prose}")
+
+    def test_api_keys_and_tokens_redacted(self):
+        """Provider API keys (sk-..., AKIA...) and secret_key= assignments are redacted"""
+        dpe = DataProtectionEngine(
+            analyzer=DeterministicStubAnalyzer(),
+            anonymizer=DeterministicStubAnonymizer(),
+        )
+        result = dpe.evaluate_sync(
+            "Use key sk-proj-abcdefghijklmnopqrstuvwxyz1234 or secret_key=myTopSecret99."
+        )
+        self.assertTrue(result.has_pii)
+        self.assertEqual(result.entity_counts.get("API_KEY"), 2)
+        self.assertEqual(
+            result.anonymized_text,
+            "Use key <API_KEY_REDACTED> or secret_key=<API_KEY_REDACTED>.",
+        )
+
+    def test_bare_complex_passwords_and_uri_credentials_redacted(self):
+        """Bare high-entropy passwords (no keyword) and URI passwords are redacted without flagging code"""
+        dpe = DataProtectionEngine(
+            analyzer=DeterministicStubAnalyzer(),
+            anonymizer=DeterministicStubAnonymizer(),
+        )
+        result = dpe.evaluate_sync(
+            "Use X9$kL2#mQp8 to connect to postgresql://admin:DbPass99!@localhost:5432/app."
+        )
+        self.assertTrue(result.has_pii)
+        self.assertEqual(result.entity_counts.get("PASSWORD"), 2)
+        self.assertEqual(
+            result.anonymized_text,
+            "Use <PASSWORD_REDACTED> to connect to postgresql://admin:<PASSWORD_REDACTED>@localhost:5432/app.",
+        )
+
+        # Normal code identifiers and URLs must NOT trigger bare password redaction
+        clean = dpe.evaluate_sync(
+            "Call DataProtectionEngine with test_user_123 and https://example.com/api?v=1&mode=test."
+        )
+        self.assertFalse(clean.has_pii)
+
+    def test_lowercase_person_name_introduction_redacted(self):
+        """Lowercase 'my name is <name>' introductions are redacted as PERSON even without capitalization"""
+        dpe = DataProtectionEngine(
+            analyzer=DeterministicStubAnalyzer(),
+            anonymizer=DeterministicStubAnonymizer(),
+        )
+        result = dpe.evaluate_sync("Hi my name is antony and my pin is 4829.")
+        self.assertTrue(result.has_pii)
+        self.assertIn("PERSON", result.entities_found)
+        self.assertIn("PASSWORD", result.entities_found)
+        self.assertEqual(
+            result.anonymized_text,
+            "Hi my name is <PERSON_REDACTED> and my pin is <PASSWORD_REDACTED>.",
+        )
+
+
 @unittest.skipUnless(HAS_PRESIDIO, "presidio-analyzer / presidio-anonymizer not installed")
 class TestPresidioEngineIntegration(unittest.TestCase):
     """Integration tests with real Microsoft Presidio AnalyzerEngine and AnonymizerEngine."""
@@ -229,6 +329,18 @@ class TestPresidioEngineIntegration(unittest.TestCase):
         self.assertTrue(result.has_pii)
         self.assertIn("EMAIL_ADDRESS", result.entities_found)
         self.assertIn("<EMAIL_ADDRESS_REDACTED>", result.anonymized_text)
+
+    def test_real_presidio_redacts_passwords_and_api_keys(self):
+        """Real Presidio engine with CredentialRecognizer redacts passwords and API keys"""
+        text = "My password is SuperSecret99 and api_key=sk-proj-abcdefghijklmnopqrstuvwxyz1234."
+        result = self.dpe.evaluate_sync(text)
+        self.assertTrue(result.has_pii)
+        self.assertIn("PASSWORD", result.entities_found)
+        self.assertIn("API_KEY", result.entities_found)
+        self.assertIn("<PASSWORD_REDACTED>", result.anonymized_text)
+        self.assertIn("<API_KEY_REDACTED>", result.anonymized_text)
+        self.assertNotIn("SuperSecret99", result.anonymized_text)
+        self.assertNotIn("abcdefghijklmnopqrstuvwxyz1234", result.anonymized_text)
 
 
 if __name__ == "__main__":

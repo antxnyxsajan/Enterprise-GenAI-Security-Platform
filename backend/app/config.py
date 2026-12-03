@@ -38,7 +38,7 @@ class Settings:
 
     # Module 3: Data Protection Engine (DPE)
     spacy_model_name: str = os.getenv("SPACY_MODEL_NAME", "en_core_web_lg")
-    dpe_score_threshold: float = float(os.getenv("DPE_SCORE_THRESHOLD", "0.60"))
+    dpe_score_threshold: float = float(os.getenv("DPE_SCORE_THRESHOLD", "0.50"))
     dpe_entities: tuple = (
         "EMAIL_ADDRESS",
         "PHONE_NUMBER",
@@ -46,6 +46,8 @@ class Settings:
         "US_SSN",
         "PERSON",
         "LOCATION",
+        "PASSWORD",
+        "API_KEY",
     )
 
 

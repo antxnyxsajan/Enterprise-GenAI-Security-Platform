@@ -17,46 +17,42 @@ from app.dpe.schemas import PIIEntityMatch
 logger = logging.getLogger(__name__)
 
 
-def create_analyzer_engine(model_name: str = "en_core_web_lg"):
-    """Instantiates Presidio AnalyzerEngine with custom NlpEngineProvider."""
+def _build_base_analyzer_engine(model_name: str = "en_core_web_lg"):
+    """Instantiates base Presidio AnalyzerEngine and returns (engine, loaded_model_name)."""
     from presidio_analyzer import AnalyzerEngine
     from presidio_analyzer.nlp_engine import NlpEngineProvider
 
-    # Attempt to configure the requested spaCy model
-    try:
-        provider = NlpEngineProvider(
-            nlp_configuration={
-                "nlp_engine_name": "spacy",
-                "models": [{"lang_code": "en", "model_name": model_name}],
-            }
-        )
-        nlp_engine = provider.create_engine()
-        return AnalyzerEngine(nlp_engine=nlp_engine, supported_languages=["en"])
-    except Exception as exc:
-        logger.warning(
-            "Failed to load requested spaCy model '%s': %s. Attempting fallback.",
-            model_name,
-            exc,
-        )
-
-    # Fallback attempt 1: en_core_web_sm
-    if model_name != "en_core_web_sm":
+    candidates = (model_name, "en_core_web_sm") if model_name != "en_core_web_sm" else (model_name,)
+    for candidate_model in candidates:
         try:
-            logger.info("Attempting fallback to 'en_core_web_sm'...")
             provider = NlpEngineProvider(
                 nlp_configuration={
                     "nlp_engine_name": "spacy",
-                    "models": [{"lang_code": "en", "model_name": "en_core_web_sm"}],
+                    "models": [{"lang_code": "en", "model_name": candidate_model}],
                 }
             )
             nlp_engine = provider.create_engine()
-            return AnalyzerEngine(nlp_engine=nlp_engine, supported_languages=["en"])
-        except Exception as fallback_exc:
-            logger.warning("Fallback to en_core_web_sm failed: %s", fallback_exc)
+            return AnalyzerEngine(nlp_engine=nlp_engine, supported_languages=["en"]), candidate_model
+        except Exception as exc:
+            logger.warning(
+                "Failed to load spaCy model '%s': %s. Attempting fallback.",
+                candidate_model,
+                exc,
+            )
 
-    # Default fallback: default AnalyzerEngine (uses whatever is available)
     logger.info("Using standard default AnalyzerEngine configuration.")
-    return AnalyzerEngine()
+    return AnalyzerEngine(), "presidio-default"
+
+
+def create_analyzer_engine(model_name: str = "en_core_web_lg", return_model_name: bool = False):
+    """Instantiates Presidio AnalyzerEngine with custom credential recognizers registered."""
+    from app.dpe.recognizers import create_presidio_credential_recognizer
+
+    engine, loaded_model = _build_base_analyzer_engine(model_name)
+    engine.registry.add_recognizer(create_presidio_credential_recognizer())
+    if return_model_name:
+        return engine, loaded_model
+    return engine
 
 
 class PIIAnalyzer:
@@ -74,6 +70,7 @@ class PIIAnalyzer:
             score_threshold if score_threshold is not None else settings.dpe_score_threshold
         )
         self._engine = None
+        self.loaded_model_name: Optional[str] = None
         self._lock = threading.Lock()
 
     @property
@@ -88,7 +85,9 @@ class PIIAnalyzer:
             if self._engine is not None:
                 return
             logger.info("Initializing Presidio Analyzer with model '%s'", self.model_name)
-            self._engine = create_analyzer_engine(self.model_name)
+            self._engine, self.loaded_model_name = create_analyzer_engine(
+                self.model_name, return_model_name=True
+            )
 
     def analyze(
         self,

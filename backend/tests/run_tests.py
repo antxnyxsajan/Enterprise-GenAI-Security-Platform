@@ -50,6 +50,7 @@ class SecurityTestResult(unittest.TestResult):
             # Module 3: Data Protection Engine (DPE)
             "TestDPEContracts": "[Module 3] DPE Schema & Redaction Token Contracts",
             "TestDPEServiceOrchestration": "[Module 3] PII Detection & Async Redaction Engine",
+            "TestCredentialRecognizers": "[Module 3] Custom Password & API Key Recognizers",
             "TestPresidioEngineIntegration": "[Module 3 Integration] Real Presidio Analyzer & Anonymizer",
         }
 
@@ -174,7 +175,7 @@ def main():
             loader.discover(os.path.join(tests_dir, "integration"), pattern="test_*.py")
         )
     else:
-        label = "Unit Tests (Modules 1 & 2 — Fast Offline)"
+        label = "Unit Tests (Modules 1, 2 & 3 — Fast Offline)"
         suite.addTests(loader.discover(os.path.join(tests_dir, "unit"), pattern="test_*.py"))
 
     result = SecurityTestResult(suite_label=label)
