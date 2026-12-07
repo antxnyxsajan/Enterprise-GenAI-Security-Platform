@@ -52,6 +52,11 @@ class SecurityTestResult(unittest.TestResult):
             "TestDPEServiceOrchestration": "[Module 3] PII Detection & Async Redaction Engine",
             "TestCredentialRecognizers": "[Module 3] Custom Password & API Key Recognizers",
             "TestPresidioEngineIntegration": "[Module 3 Integration] Real Presidio Analyzer & Anonymizer",
+            # Module 4: Security Policy Engine & Threat Logging
+            "TestSessionStore": "[Module 4] Sliding-Window Session Store & Temporary Bans",
+            "TestPolicyEngineDecisionMatrix": "[Module 4] Security Policy Decision Matrix & Strike Escalation",
+            "TestThreatLogWriter": "[Module 4] SQLite ThreatLog Writer & WAL Concurrency",
+            "TestSecurityPipelineIntegration": "[Module 4 Integration] Parallel Pipeline (M1 -> M2+M3 -> M4)",
         }
 
     def startTestRun(self):
@@ -175,7 +180,7 @@ def main():
             loader.discover(os.path.join(tests_dir, "integration"), pattern="test_*.py")
         )
     else:
-        label = "Unit Tests (Modules 1, 2 & 3 — Fast Offline)"
+        label = "Unit Tests (Modules 1–4 — Fast Offline)"
         suite.addTests(loader.discover(os.path.join(tests_dir, "unit"), pattern="test_*.py"))
 
     result = SecurityTestResult(suite_label=label)

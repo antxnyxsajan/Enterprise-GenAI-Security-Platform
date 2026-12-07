@@ -148,6 +148,25 @@ def print_dpe_report(dpe_result):
     print(dpe_result.anonymized_text if dpe_result.anonymized_text else "<EMPTY>")
 
 
+def print_policy_report(policy_result):
+    """Prints a structured report of Module 4 Security Policy decision & strikes."""
+    print("\n" + "=" * 80)
+    print("  MODULE 4: SECURITY POLICY ENGINE DECISION")
+    print("=" * 80)
+    print(f"  • Final Decision:             {policy_result.decision.value.upper()}")
+    print(f"  • Send To LLM?:               {'YES' if policy_result.should_call_llm else 'NO (DENIED)'}")
+    print(f"  • Combined Risk Score:        {policy_result.combined_score:.4f}")
+    print(f"  • Strikes in 60s Window:      {policy_result.strikes_in_window} / 3")
+    if policy_result.is_user_banned:
+        print(f"  • Temporary Ban Active:       YES ({policy_result.ban_remaining_seconds:.1f}s remaining)")
+    if policy_result.reasons:
+        print(f"  • Decision Reasons:           {', '.join(policy_result.reasons)}")
+    if policy_result.should_call_llm:
+        print("\n[EFFECTIVE PROMPT SENT TO LLM]:")
+        print("-" * 40)
+        print(policy_result.effective_prompt if policy_result.effective_prompt else "<EMPTY>")
+
+
 def init_firewall():
     """Lazily initializes and seeds an in-memory HybridFirewall for live testing."""
     from app.firewall import (
@@ -186,28 +205,71 @@ def init_dpe():
     return dpe
 
 
-def run_single(prompt: str, firewall=None, dpe=None):
+def init_policy():
+    """Initializes an isolated PolicyEngine for interactive CLI session testing."""
+    from app.policy import PolicyEngine, SessionStore
+
+    store = SessionStore()
+    return PolicyEngine(session_store=store)
+
+
+def run_single(prompt: str, firewall=None, dpe=None, policy_engine=None, user_id: str = "cli-tester"):
+    from app.dpe.schemas import DPEResult
+    from app.firewall.schemas import FirewallResult
+
+    if policy_engine is not None:
+        banned = policy_engine.check_user_ban(user_id)
+        if banned is not None:
+            print_policy_report(banned)
+            print("=" * 80 + "\n")
+            return
+
     sanitized = sanitize_prompt(prompt)
     print_sanitization_report(sanitized)
 
+    fw_result = None
     if firewall is not None:
         fw_result = firewall.evaluate_sync(sanitized.cleaned_text)
         print_firewall_report(fw_result)
 
+    dpe_result = None
     if dpe is not None:
         dpe_result = dpe.evaluate_sync(sanitized.cleaned_text)
         print_dpe_report(dpe_result)
 
+    if policy_engine is not None:
+        effective_fw = fw_result or FirewallResult(
+            prompt=sanitized.cleaned_text,
+            qdrant_score=0.0,
+            ml_score=0.0,
+            qdrant_flagged=False,
+            ml_flagged=False,
+        )
+        effective_dpe = dpe_result or DPEResult(
+            original_text=sanitized.cleaned_text,
+            anonymized_text=sanitized.cleaned_text,
+            has_pii=False,
+        )
+        policy_result = policy_engine.evaluate(
+            user_id=user_id,
+            sanitization=sanitized,
+            firewall=effective_fw,
+            dpe=effective_dpe,
+        )
+        print_policy_report(policy_result)
+
     print("=" * 80 + "\n")
 
 
-def run_interactive_mode(firewall=None, dpe=None):
+def run_interactive_mode(firewall=None, dpe=None, policy_engine=None):
     """Runs a continuous interactive CLI loop."""
     active_modes = ["MODULE 1 (SANITIZER)"]
     if firewall:
         active_modes.append("MODULE 2 (FIREWALL)")
     if dpe:
         active_modes.append("MODULE 3 (DPE)")
+    if policy_engine:
+        active_modes.append("MODULE 4 (POLICY)")
     mode_label = " + ".join(active_modes)
 
     print("\n" + "=" * 80)
@@ -218,6 +280,8 @@ def run_interactive_mode(firewall=None, dpe=None):
     print("  Special Commands:")
     print("    /presets         - Show ready-made attack/PII payloads you can test")
     print(f"    /preset <1-{len(SAMPLE_PRESETS)}>   - Run a specific preset payload")
+    if policy_engine:
+        print("    /unban           - Reset CLI session strikes and lift temporary ban")
     print("    exit or quit     - Exit the tool")
     print("=" * 80 + "\n")
 
@@ -234,6 +298,11 @@ def run_interactive_mode(firewall=None, dpe=None):
         if user_input.lower() in ["exit", "quit"]:
             print("Exiting prompt tester.")
             break
+
+        if user_input.lower() == "/unban" and policy_engine is not None:
+            policy_engine.session_store.clear()
+            print("Session strikes cleared and temporary ban lifted.\n")
+            continue
 
         if user_input.lower() == "/presets":
             print("\nAvailable Presets:")
@@ -252,12 +321,12 @@ def run_interactive_mode(firewall=None, dpe=None):
                 print(f"Invalid preset number. Use 1 through {len(SAMPLE_PRESETS)}.")
                 continue
 
-        run_single(user_input, firewall=firewall, dpe=dpe)
+        run_single(user_input, firewall=firewall, dpe=dpe, policy_engine=policy_engine)
 
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Test custom prompts against Module 1, Module 2 (Firewall), and Module 3 (DPE)."
+        description="Test custom prompts against Modules 1–4 (Sanitizer, Firewall, DPE, Policy)."
     )
     parser.add_argument(
         "--firewall",
@@ -270,9 +339,14 @@ def main():
         help="Run Module 3 Data Protection Engine (Presidio PII Redaction).",
     )
     parser.add_argument(
+        "--policy",
+        action="store_true",
+        help="Run Module 4 Security Policy Engine & strike tracker.",
+    )
+    parser.add_argument(
         "--all",
         action="store_true",
-        help="Run full pipeline (Module 1 Sanitizer + Module 2 Firewall + Module 3 DPE).",
+        help="Run full pipeline (Modules 1–4: Sanitizer + Firewall + DPE + Policy).",
     )
     parser.add_argument(
         "prompt",
@@ -283,20 +357,24 @@ def main():
 
     enable_firewall = args.firewall or args.all
     enable_dpe = args.dpe or args.all
+    enable_policy = args.policy or args.all
 
     firewall = None
     store = None
     dpe = None
+    policy_engine = None
     try:
         if enable_firewall:
             firewall, store = init_firewall()
         if enable_dpe:
             dpe = init_dpe()
+        if enable_policy:
+            policy_engine = init_policy()
 
         if args.prompt:
-            run_single(args.prompt, firewall=firewall, dpe=dpe)
+            run_single(args.prompt, firewall=firewall, dpe=dpe, policy_engine=policy_engine)
         else:
-            run_interactive_mode(firewall=firewall, dpe=dpe)
+            run_interactive_mode(firewall=firewall, dpe=dpe, policy_engine=policy_engine)
     finally:
         if store is not None:
             store.close()

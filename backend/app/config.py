@@ -50,5 +50,16 @@ class Settings:
         "API_KEY",
     )
 
+    # Module 4: Security Policy Engine & Threat Logging
+    policy_block_threshold: float = float(os.getenv("POLICY_BLOCK_THRESHOLD", "0.90"))
+    policy_strike_threshold: float = float(os.getenv("POLICY_STRIKE_THRESHOLD", "0.80"))
+    policy_max_strikes: int = int(os.getenv("POLICY_MAX_STRIKES", "3"))
+    policy_window_seconds: int = int(os.getenv("POLICY_WINDOW_SECONDS", "60"))
+    policy_ban_duration_seconds: int = int(os.getenv("POLICY_BAN_DURATION_SECONDS", "300"))
+    policy_evasion_risk_boost: float = float(os.getenv("POLICY_EVASION_RISK_BOOST", "0.25"))
+    database_url: str = os.getenv(
+        "DATABASE_URL", f"sqlite:///{(DEFAULT_DATA_DIR / 'threat_logs.db').as_posix()}"
+    )
+
 
 settings = Settings()
