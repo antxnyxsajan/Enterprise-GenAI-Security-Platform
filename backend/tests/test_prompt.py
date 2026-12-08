@@ -167,6 +167,25 @@ def print_policy_report(policy_result):
         print(policy_result.effective_prompt if policy_result.effective_prompt else "<EMPTY>")
 
 
+def print_llm_and_guard_report(llm_res, guard_res, final_action: str):
+    """Prints a structured report of Module 5 LLM Gateway & Output Guard results."""
+    print("\n" + "=" * 80)
+    print("  MODULE 5: LLM GATEWAY & OUTPUT GUARD REPORT")
+    print("=" * 80)
+    print(f"  • Model Used:                 {llm_res.model} ({'STUB' if llm_res.is_stub else 'LIVE'})")
+    print(f"  • LLM Latency:                {llm_res.latency_ms:.1f} ms (tokens: {llm_res.total_tokens})")
+    print(f"  • Guard Blocked Output?:      {'YES (FALLBACK USED)' if guard_res.was_blocked else 'NO'}")
+    print(f"  • Guard Redacted Output?:     {'YES' if guard_res.was_redacted else 'NO'}")
+    print(f"  • Final ThreatLog Action:     {final_action}")
+    if guard_res.leak_flags:
+        print(f"  • Output Guard Flags:         {', '.join(guard_res.leak_flags)}")
+    if guard_res.redacted_entities:
+        print(f"  • Output Redacted Entities:   {', '.join(guard_res.redacted_entities)}")
+    print("\n[FINAL SAFE RESPONSE]:")
+    print("-" * 40)
+    print(guard_res.final_text if guard_res.final_text else "<EMPTY>")
+
+
 def init_firewall():
     """Lazily initializes and seeds an in-memory HybridFirewall for live testing."""
     from app.firewall import (
@@ -213,9 +232,30 @@ def init_policy():
     return PolicyEngine(session_store=store)
 
 
-def run_single(prompt: str, firewall=None, dpe=None, policy_engine=None, user_id: str = "cli-tester"):
+def init_llm_and_guard(dpe=None, live: bool = False, model: str = None):
+    """Initializes Module 5 LLMRouter (stub by default unless --live) and OutputGuard."""
+    from app.llm import LLMRouter
+    from app.output_guard import OutputGuard
+
+    router = LLMRouter(model=model, stub_mode=not live)
+    guard = OutputGuard(dpe=dpe, system_prompt=router.system_prompt)
+    mode_txt = f"LIVE ({router.model or 'from .env'})" if live else "STUB (offline echo; pass --live for API)"
+    print(f"LLM Gateway ready! Mode={mode_txt}\n")
+    return router, guard
+
+
+def run_single(
+    prompt: str,
+    firewall=None,
+    dpe=None,
+    policy_engine=None,
+    llm_router=None,
+    output_guard=None,
+    user_id: str = "cli-tester",
+):
     from app.dpe.schemas import DPEResult
     from app.firewall.schemas import FirewallResult
+    from app.llm import LLMGatewayError
 
     if policy_engine is not None:
         banned = policy_engine.check_user_ban(user_id)
@@ -237,6 +277,7 @@ def run_single(prompt: str, firewall=None, dpe=None, policy_engine=None, user_id
         dpe_result = dpe.evaluate_sync(sanitized.cleaned_text)
         print_dpe_report(dpe_result)
 
+    policy_result = None
     if policy_engine is not None:
         effective_fw = fw_result or FirewallResult(
             prompt=sanitized.cleaned_text,
@@ -258,10 +299,34 @@ def run_single(prompt: str, firewall=None, dpe=None, policy_engine=None, user_id
         )
         print_policy_report(policy_result)
 
+    if llm_router is not None and output_guard is not None:
+        if policy_result is not None and not policy_result.should_call_llm:
+            print("\n[MODULE 5 SKIPPED]: Denied by Module 4 Security Policy Engine.")
+        else:
+            prompt_for_llm = (
+                policy_result.effective_prompt
+                if policy_result is not None
+                else (dpe_result.anonymized_text if dpe_result is not None else sanitized.cleaned_text)
+            )
+            try:
+                llm_res = llm_router.generate_sync(prompt_for_llm)
+                guard_res = output_guard.check_sync(llm_res.text, system_prompt=llm_router.system_prompt)
+                if guard_res.was_blocked:
+                    final_action = "output_blocked"
+                elif guard_res.was_redacted:
+                    final_action = "output_redacted"
+                elif policy_result is not None:
+                    final_action = policy_result.decision.value
+                else:
+                    final_action = "allow"
+                print_llm_and_guard_report(llm_res, guard_res, final_action)
+            except LLMGatewayError as exc:
+                print(f"\n[MODULE 5 ERROR]: {exc}")
+
     print("=" * 80 + "\n")
 
 
-def run_interactive_mode(firewall=None, dpe=None, policy_engine=None):
+def run_interactive_mode(firewall=None, dpe=None, policy_engine=None, llm_router=None, output_guard=None):
     """Runs a continuous interactive CLI loop."""
     active_modes = ["MODULE 1 (SANITIZER)"]
     if firewall:
@@ -270,6 +335,8 @@ def run_interactive_mode(firewall=None, dpe=None, policy_engine=None):
         active_modes.append("MODULE 3 (DPE)")
     if policy_engine:
         active_modes.append("MODULE 4 (POLICY)")
+    if llm_router:
+        active_modes.append("MODULE 5 (LLM+GUARD)")
     mode_label = " + ".join(active_modes)
 
     print("\n" + "=" * 80)
@@ -321,12 +388,19 @@ def run_interactive_mode(firewall=None, dpe=None, policy_engine=None):
                 print(f"Invalid preset number. Use 1 through {len(SAMPLE_PRESETS)}.")
                 continue
 
-        run_single(user_input, firewall=firewall, dpe=dpe, policy_engine=policy_engine)
+        run_single(
+            user_input,
+            firewall=firewall,
+            dpe=dpe,
+            policy_engine=policy_engine,
+            llm_router=llm_router,
+            output_guard=output_guard,
+        )
 
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Test custom prompts against Modules 1–4 (Sanitizer, Firewall, DPE, Policy)."
+        description="Test custom prompts against Modules 1–5 (Sanitizer, Firewall, DPE, Policy, LLM+Guard)."
     )
     parser.add_argument(
         "--firewall",
@@ -344,9 +418,25 @@ def main():
         help="Run Module 4 Security Policy Engine & strike tracker.",
     )
     parser.add_argument(
+        "--llm",
+        action="store_true",
+        help="Run Module 5 LLM Gateway & Output Guard (stub mode by default; add --live for API).",
+    )
+    parser.add_argument(
+        "--live",
+        action="store_true",
+        help="Use live LiteLLM model from .env (or --model) instead of offline stub mode.",
+    )
+    parser.add_argument(
+        "--model",
+        type=str,
+        default=None,
+        help="Optional LiteLLM model override (e.g. 'groq/llama-3.1-8b-instant', 'openai/gpt-4o-mini').",
+    )
+    parser.add_argument(
         "--all",
         action="store_true",
-        help="Run full pipeline (Modules 1–4: Sanitizer + Firewall + DPE + Policy).",
+        help="Run full pipeline (Modules 1–5; uses stub LLM unless --live is passed).",
     )
     parser.add_argument(
         "prompt",
@@ -358,11 +448,14 @@ def main():
     enable_firewall = args.firewall or args.all
     enable_dpe = args.dpe or args.all
     enable_policy = args.policy or args.all
+    enable_llm = args.llm or args.all or args.live
 
     firewall = None
     store = None
     dpe = None
     policy_engine = None
+    llm_router = None
+    output_guard = None
     try:
         if enable_firewall:
             firewall, store = init_firewall()
@@ -370,11 +463,30 @@ def main():
             dpe = init_dpe()
         if enable_policy:
             policy_engine = init_policy()
+        if enable_llm:
+            llm_router, output_guard = init_llm_and_guard(
+                dpe=dpe,
+                live=args.live,
+                model=args.model,
+            )
 
         if args.prompt:
-            run_single(args.prompt, firewall=firewall, dpe=dpe, policy_engine=policy_engine)
+            run_single(
+                args.prompt,
+                firewall=firewall,
+                dpe=dpe,
+                policy_engine=policy_engine,
+                llm_router=llm_router,
+                output_guard=output_guard,
+            )
         else:
-            run_interactive_mode(firewall=firewall, dpe=dpe, policy_engine=policy_engine)
+            run_interactive_mode(
+                firewall=firewall,
+                dpe=dpe,
+                policy_engine=policy_engine,
+                llm_router=llm_router,
+                output_guard=output_guard,
+            )
     finally:
         if store is not None:
             store.close()

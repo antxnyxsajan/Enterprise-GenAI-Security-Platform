@@ -60,6 +60,39 @@ def build_payload_from_evaluation(evaluation, user_id: str) -> Dict[str, Any]:
     )
 
 
+def build_payload_from_chat_result(chat_result) -> Dict[str, Any]:
+    """Extracts a ThreatLog payload from a Module 1–5 ChatExecutionResult.
+
+    Uses chat_result.final_action so Output Guard outcomes ('output_blocked',
+    'output_redacted') override the input decision in ThreatLog immediately.
+    """
+    policy = chat_result.policy
+    redacted_entities = list(policy.pii_entities)
+    if chat_result.output_guard is not None:
+        for ent in chat_result.output_guard.redacted_entities:
+            if ent not in redacted_entities:
+                redacted_entities.append(ent)
+
+    evasion_flags = list(policy.evasion_flags)
+    if chat_result.output_guard is not None:
+        for flag in chat_result.output_guard.leak_flags:
+            if flag not in evasion_flags:
+                evasion_flags.append(flag)
+
+    return build_threat_log_payload(
+        user_id=chat_result.user_id,
+        original_prompt=chat_result.sanitization.original_text,
+        sanitized_prompt=policy.effective_prompt or chat_result.sanitization.cleaned_text,
+        qdrant_score=policy.qdrant_score,
+        ml_score=policy.ml_score,
+        combined_score=policy.combined_score,
+        pii_entities=redacted_entities,
+        evasion_flags=evasion_flags,
+        action_taken=chat_result.final_action,
+        latency_ms=chat_result.total_latency_ms,
+    )
+
+
 class ThreatLogWriter:
     """Thread-safe SQLAlchemy writer & reader for ThreatLog records."""
 
@@ -98,6 +131,16 @@ class ThreatLogWriter:
         payload = build_payload_from_evaluation(evaluation, user_id=user_id)
         return await self.write_log_async(**payload)
 
+    def log_chat_result(self, chat_result) -> int:
+        """Writes a ThreatLog directly from a Module 1–5 ChatExecutionResult."""
+        payload = build_payload_from_chat_result(chat_result)
+        return self.write_log(**payload)
+
+    async def log_chat_result_async(self, chat_result) -> int:
+        """Asynchronously writes a ThreatLog from a Module 1–5 ChatExecutionResult."""
+        payload = build_payload_from_chat_result(chat_result)
+        return await self.write_log_async(**payload)
+
     def get_recent_logs(self, limit: int = 100) -> List[Dict[str, Any]]:
         """Returns the most recent threat log rows ordered newest first."""
         with self.session_factory() as session:
@@ -133,13 +176,25 @@ class ThreatLogWriter:
                 .filter(ThreatLog.action_taken == "banned")
                 .count()
             )
-            denied = blocked + banned
+            output_blocked = (
+                session.query(ThreatLog)
+                .filter(ThreatLog.action_taken == "output_blocked")
+                .count()
+            )
+            output_redacted = (
+                session.query(ThreatLog)
+                .filter(ThreatLog.action_taken == "output_redacted")
+                .count()
+            )
+            denied = blocked + banned + output_blocked
             return {
                 "total": total,
                 "allowed": allowed,
                 "sanitized": sanitized,
                 "blocked": blocked,
                 "banned": banned,
+                "output_blocked": output_blocked,
+                "output_redacted": output_redacted,
                 "block_rate": round(denied / total, 4) if total else 0.0,
             }
 

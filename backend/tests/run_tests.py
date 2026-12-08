@@ -57,6 +57,10 @@ class SecurityTestResult(unittest.TestResult):
             "TestPolicyEngineDecisionMatrix": "[Module 4] Security Policy Decision Matrix & Strike Escalation",
             "TestThreatLogWriter": "[Module 4] SQLite ThreatLog Writer & WAL Concurrency",
             "TestSecurityPipelineIntegration": "[Module 4 Integration] Parallel Pipeline (M1 -> M2+M3 -> M4)",
+            # Module 5: LLM Gateway & Output Guard
+            "TestLLMRouter": "[Module 5] LLM Gateway Router (LiteLLM, Stub Mode & Error Handling)",
+            "TestOutputGuard": "[Module 5] Output Guard (Leak Filters, Overlap Check & Reverse DPE)",
+            "TestFullSecurityPipeline": "[Module 5 Integration] Full Pipeline (M1 -> M2+M3 -> M4 -> M5 + ThreatLog)",
         }
 
     def startTestRun(self):
@@ -180,7 +184,7 @@ def main():
             loader.discover(os.path.join(tests_dir, "integration"), pattern="test_*.py")
         )
     else:
-        label = "Unit Tests (Modules 1–4 — Fast Offline)"
+        label = "Unit Tests (Modules 1–5 — Fast Offline)"
         suite.addTests(loader.discover(os.path.join(tests_dir, "unit"), pattern="test_*.py"))
 
     result = SecurityTestResult(suite_label=label)
