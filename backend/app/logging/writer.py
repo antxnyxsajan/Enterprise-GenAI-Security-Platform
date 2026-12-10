@@ -141,12 +141,18 @@ class ThreatLogWriter:
         payload = build_payload_from_chat_result(chat_result)
         return await self.write_log_async(**payload)
 
-    def get_recent_logs(self, limit: int = 100) -> List[Dict[str, Any]]:
+    def get_recent_logs(
+        self,
+        limit: int = 100,
+        action_taken: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
         """Returns the most recent threat log rows ordered newest first."""
         with self.session_factory() as session:
+            query = session.query(ThreatLog)
+            if action_taken:
+                query = query.filter(ThreatLog.action_taken == action_taken)
             rows = (
-                session.query(ThreatLog)
-                .order_by(desc(ThreatLog.timestamp), desc(ThreatLog.id))
+                query.order_by(desc(ThreatLog.timestamp), desc(ThreatLog.id))
                 .limit(limit)
                 .all()
             )

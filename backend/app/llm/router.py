@@ -192,10 +192,12 @@ class LLMRouter:
         model: Optional[str] = None,
         api_key: Optional[str] = None,
         api_base: Optional[str] = None,
+        stub_mode: Optional[bool] = None,
     ) -> LLMResponse:
         """Synchronously sends prompt to the configured LLM (or returns stub echo)."""
         t0 = time.perf_counter()
-        if self.stub_mode:
+        use_stub = self.stub_mode if stub_mode is None else stub_mode
+        if use_stub:
             return self._build_stub_response(prompt, t0, override_model=model)
 
         active_model = self._resolve_model(model)
@@ -232,10 +234,12 @@ class LLMRouter:
         model: Optional[str] = None,
         api_key: Optional[str] = None,
         api_base: Optional[str] = None,
+        stub_mode: Optional[bool] = None,
     ) -> LLMResponse:
         """Asynchronously sends prompt to the configured LLM without blocking the event loop."""
         t0 = time.perf_counter()
-        if self.stub_mode:
+        use_stub = self.stub_mode if stub_mode is None else stub_mode
+        if use_stub:
             return self._build_stub_response(prompt, t0, override_model=model)
 
         active_model = self._resolve_model(model)

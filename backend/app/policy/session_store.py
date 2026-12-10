@@ -110,6 +110,12 @@ class SessionStore:
         with self._lock:
             self._banned_users.pop(user_id, None)
 
+    def reset_user(self, user_id: str) -> None:
+        """Clears both active temporary ban and recent strike history for user_id."""
+        with self._lock:
+            self._banned_users.pop(user_id, None)
+            self._session_scores.pop(user_id, None)
+
     def clear(self) -> None:
         """Clears all tracked session scores and bans."""
         with self._lock:

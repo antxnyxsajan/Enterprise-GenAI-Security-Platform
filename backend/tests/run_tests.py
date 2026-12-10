@@ -61,6 +61,8 @@ class SecurityTestResult(unittest.TestResult):
             "TestLLMRouter": "[Module 5] LLM Gateway Router (LiteLLM, Stub Mode & Error Handling)",
             "TestOutputGuard": "[Module 5] Output Guard (Leak Filters, Overlap Check & Reverse DPE)",
             "TestFullSecurityPipeline": "[Module 5 Integration] Full Pipeline (M1 -> M2+M3 -> M4 -> M5 + ThreatLog)",
+            # Module 6: FastAPI API Layer
+            "TestFastAPIEndpoints": "[Module 6] FastAPI Endpoints (/api/chat, /api/logs, /api/stats, /api/health)",
         }
 
     def startTestRun(self):
@@ -184,7 +186,7 @@ def main():
             loader.discover(os.path.join(tests_dir, "integration"), pattern="test_*.py")
         )
     else:
-        label = "Unit Tests (Modules 1–5 — Fast Offline)"
+        label = "Unit Tests (Modules 1–6 — Fast Offline)"
         suite.addTests(loader.discover(os.path.join(tests_dir, "unit"), pattern="test_*.py"))
 
     result = SecurityTestResult(suite_label=label)

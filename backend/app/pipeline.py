@@ -71,6 +71,7 @@ class FullSecurityPipeline:
         api_key: Optional[str] = None,
         api_base: Optional[str] = None,
         system_prompt: Optional[str] = None,
+        stub_mode: Optional[bool] = None,
     ) -> ChatExecutionResult:
         """Runs Modules 1–5 asynchronously, supporting per-request model/key overrides."""
         t0 = time.perf_counter()
@@ -98,6 +99,7 @@ class FullSecurityPipeline:
             model=model,
             api_key=api_key,
             api_base=api_base,
+            stub_mode=stub_mode,
         )
 
         active_system_prompt = (
@@ -136,6 +138,7 @@ class FullSecurityPipeline:
         api_key: Optional[str] = None,
         api_base: Optional[str] = None,
         system_prompt: Optional[str] = None,
+        stub_mode: Optional[bool] = None,
     ) -> ChatExecutionResult:
         """Synchronous convenience wrapper around execute()."""
         return asyncio.run(
@@ -146,5 +149,6 @@ class FullSecurityPipeline:
                 api_key=api_key,
                 api_base=api_base,
                 system_prompt=system_prompt,
+                stub_mode=stub_mode,
             )
         )
