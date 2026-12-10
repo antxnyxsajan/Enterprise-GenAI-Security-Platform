@@ -20,6 +20,16 @@ class LLMGatewayError(RuntimeError):
     """Raised when no model is configured or the upstream LLM provider call fails."""
 
 
+def _get_litellm():
+    """Imports LiteLLM lazily and enables drop_params for model-specific compatibility."""
+    import litellm
+
+    # Certain models (e.g. Gemini Flash variants, OpenAI o1/o3) reject optional params
+    # like temperature; drop unsupported parameters automatically instead of failing.
+    litellm.drop_params = True
+    return litellm
+
+
 def _extract_response_fields(raw_response: Any) -> Dict[str, Any]:
     """Safely extracts content, finish_reason, and token usage from a LiteLLM response."""
     if raw_response is None:
@@ -198,9 +208,7 @@ class LLMRouter:
             if self._completion_fn is not None:
                 raw = self._completion_fn(**kwargs)
             else:
-                import litellm
-
-                raw = litellm.completion(**kwargs)
+                raw = _get_litellm().completion(**kwargs)
         except Exception as exc:
             raise LLMGatewayError(f"LLM completion failed for '{active_model}': {exc}") from exc
 
@@ -244,9 +252,7 @@ class LLMRouter:
             elif self._completion_fn is not None:
                 raw = await asyncio.to_thread(self._completion_fn, **kwargs)
             else:
-                import litellm
-
-                raw = await litellm.acompletion(**kwargs)
+                raw = await _get_litellm().acompletion(**kwargs)
         except Exception as exc:
             raise LLMGatewayError(
                 f"Async LLM completion failed for '{active_model}': {exc}"
