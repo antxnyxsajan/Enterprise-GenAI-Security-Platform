@@ -1,3 +1,7 @@
+import { ActionDonutChart } from "../components/ActionDonutChart";
+import { DetectorScatterChart } from "../components/DetectorScatterChart";
+import { LatencyLineChart } from "../components/LatencyLineChart";
+import { ThreatLogTable } from "../components/ThreatLogTable";
 import type { TelemetryState } from "../hooks/useTelemetry";
 
 interface DashboardProps {
@@ -7,8 +11,13 @@ interface DashboardProps {
 export function Dashboard({ telemetry }: DashboardProps) {
   const { stats, logs, loading } = telemetry;
 
+  const deniedCount =
+    (stats?.blocked ?? 0) +
+    (stats?.banned ?? 0) +
+    (stats?.output_blocked ?? 0);
+
   return (
-    <section aria-label="Security Telemetry Dashboard">
+    <section aria-label="Security Telemetry Dashboard" className="dashboard-stack">
       <div className="kpi-grid">
         <div className="panel-card">
           <div className="kpi-label">Total Requests</div>
@@ -16,16 +25,20 @@ export function Dashboard({ telemetry }: DashboardProps) {
         </div>
         <div className="panel-card">
           <div className="kpi-label">Allowed</div>
-          <div className="kpi-value">{stats?.allowed ?? 0}</div>
+          <div className="kpi-value" style={{ color: "var(--success)" }}>
+            {stats?.allowed ?? 0}
+          </div>
         </div>
         <div className="panel-card">
-          <div className="kpi-label">Sanitized</div>
-          <div className="kpi-value">{stats?.sanitized ?? 0}</div>
+          <div className="kpi-label">Sanitized / Redacted</div>
+          <div className="kpi-value" style={{ color: "var(--accent)" }}>
+            {(stats?.sanitized ?? 0) + (stats?.output_redacted ?? 0)}
+          </div>
         </div>
         <div className="panel-card">
           <div className="kpi-label">Blocked / Banned</div>
-          <div className="kpi-value">
-            {(stats?.blocked ?? 0) + (stats?.banned ?? 0) + (stats?.output_blocked ?? 0)}
+          <div className="kpi-value" style={{ color: "var(--danger)" }}>
+            {deniedCount}
           </div>
         </div>
         <div className="panel-card">
@@ -36,16 +49,13 @@ export function Dashboard({ telemetry }: DashboardProps) {
         </div>
       </div>
 
-      <div className="panel-card">
-        <h2 style={{ marginTop: 0, fontSize: "1rem" }}>
-          Telemetry Charts & Audit Log (Step 6.3)
-        </h2>
-        <p style={{ color: "var(--text-muted)", marginBottom: 0 }}>
-          Live polling connected ({logs.length} threat log entries loaded). Action breakdown
-          donut, latency curve, Qdrant vs. DeBERTa complementarity scatter plot, and log
-          table will be rendered here in Step 6.3.
-        </p>
+      <div className="charts-grid">
+        <ActionDonutChart stats={stats} />
+        <LatencyLineChart logs={logs} />
+        <DetectorScatterChart logs={logs} />
       </div>
+
+      <ThreatLogTable logs={logs} />
     </section>
   );
 }
