@@ -27,7 +27,7 @@ interface ScatterPoint {
 
 export function DetectorScatterChart({
   logs,
-  height = 250,
+  height = 240,
 }: DetectorScatterChartProps) {
   const safePoints: ScatterPoint[] = [];
   const flaggedPoints: ScatterPoint[] = [];
@@ -59,8 +59,8 @@ export function DetectorScatterChart({
   return (
     <div className="panel-card chart-card">
       <div className="chart-header">
-        <h3 className="chart-title">Firewall Detector Complementarity</h3>
-        <span className="chart-subtitle">Qdrant Cosine vs. DeBERTa ML Score</span>
+        <h3 className="chart-title">Detector Scores</h3>
+        <span className="chart-subtitle">Qdrant vs. DeBERTa</span>
       </div>
 
       {!hasData ? (
@@ -69,51 +69,50 @@ export function DetectorScatterChart({
         </div>
       ) : (
         <ResponsiveContainer width="100%" height={height}>
-          <ScatterChart margin={{ top: 10, right: 16, left: 0, bottom: 8 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+          <ScatterChart margin={{ top: 8, right: 12, left: -12, bottom: 4 }}>
+            <CartesianGrid stroke="rgba(255,255,255,0.06)" />
             <XAxis
               type="number"
               dataKey="qdrant"
-              name="Qdrant Score"
+              name="Qdrant"
               domain={[0, 1]}
-              tick={{ fill: "#93a4c3", fontSize: 11 }}
-              label={{
-                value: "Qdrant Similarity",
-                position: "insideBottom",
-                offset: -4,
-                fill: "#93a4c3",
-                fontSize: 11,
-              }}
+              tick={{ fill: "#71717a", fontSize: 11 }}
+              axisLine={false}
+              tickLine={false}
             />
             <YAxis
               type="number"
               dataKey="ml"
-              name="DeBERTa ML Score"
+              name="DeBERTa"
               domain={[0, 1]}
-              tick={{ fill: "#93a4c3", fontSize: 11 }}
+              tick={{ fill: "#71717a", fontSize: 11 }}
+              axisLine={false}
+              tickLine={false}
               width={40}
             />
-            <ZAxis range={[45, 45]} />
+            <ZAxis range={[36, 36]} />
             <ReferenceLine
               x={0.85}
-              stroke="#f59e0b"
-              strokeDasharray="4 4"
+              stroke="rgba(251, 191, 36, 0.45)"
+              strokeDasharray="3 3"
               ifOverflow="extendDomain"
             />
             <ReferenceLine
               y={0.9}
-              stroke="#ef4444"
-              strokeDasharray="4 4"
+              stroke="rgba(244, 63, 94, 0.45)"
+              strokeDasharray="3 3"
               ifOverflow="extendDomain"
             />
             <Tooltip
-              cursor={{ strokeDasharray: "3 3" }}
+              cursor={{ stroke: "rgba(255,255,255,0.15)", strokeDasharray: "3 3" }}
               contentStyle={{
-                backgroundColor: "#0f172a",
-                border: "1px solid #253451",
+                backgroundColor: "#18181b",
+                border: "1px solid rgba(255,255,255,0.12)",
                 borderRadius: "8px",
-                color: "#eef3fb",
+                fontSize: "12px",
+                color: "#f4f4f5",
               }}
+              itemStyle={{ color: "#f4f4f5" }}
               formatter={(value: number, name: string) => [
                 value.toFixed(3),
                 name,
@@ -123,17 +122,13 @@ export function DetectorScatterChart({
                 return point ? `${point.action}: "${point.prompt}"` : "";
               }}
             />
-            <Legend wrapperStyle={{ fontSize: "12px", color: "#93a4c3" }} />
-            <Scatter
-              name="Allowed / Sanitized"
-              data={safePoints}
-              fill="#22c55e"
+            <Legend
+              iconType="circle"
+              iconSize={7}
+              wrapperStyle={{ fontSize: "11px", color: "#a1a1aa", paddingTop: "6px" }}
             />
-            <Scatter
-              name="Blocked / Banned"
-              data={flaggedPoints}
-              fill="#ef4444"
-            />
+            <Scatter name="Allowed / Sanitized" data={safePoints} fill="#34d399" />
+            <Scatter name="Blocked / Banned" data={flaggedPoints} fill="#f43f5e" />
           </ScatterChart>
         </ResponsiveContainer>
       )}

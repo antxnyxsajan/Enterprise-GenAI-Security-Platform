@@ -38,17 +38,15 @@ export function ThreatLogTable({ logs }: ThreatLogTableProps) {
   return (
     <div className="panel-card">
       <div className="table-toolbar">
-        <div>
-          <h3 className="chart-title" style={{ margin: 0 }}>
-            Threat Audit Log
-          </h3>
+        <div className="table-heading">
+          <h3 className="chart-title">Threat Audit Log</h3>
           <span className="chart-subtitle">
-            Showing {filteredLogs.length} of {logs.length} recent events
+            {filteredLogs.length} of {logs.length} events
           </span>
         </div>
 
         <label className="filter-label">
-          <span>Filter:</span>
+          <span>Action</span>
           <select
             className="select-input"
             value={actionFilter}
@@ -77,11 +75,11 @@ export function ThreatLogTable({ logs }: ThreatLogTableProps) {
                 <th>Time</th>
                 <th>User</th>
                 <th>Prompt</th>
-                <th>Qdrant</th>
-                <th>DeBERTa</th>
+                <th className="num">Qdrant</th>
+                <th className="num">DeBERTa</th>
                 <th>PII / Flags</th>
                 <th>Action</th>
-                <th>Latency</th>
+                <th className="num">Latency</th>
               </tr>
             </thead>
             <tbody>
@@ -89,13 +87,13 @@ export function ThreatLogTable({ logs }: ThreatLogTableProps) {
                 <tr key={entry.id}>
                   <td className="mono-cell">{formatTimestamp(entry.timestamp)}</td>
                   <td>
-                    <code>{entry.user_id}</code>
+                    <span className="user-code">{entry.user_id}</span>
                   </td>
                   <td className="prompt-cell" title={entry.sanitized_prompt}>
                     {entry.original_prompt}
                   </td>
-                  <td className="mono-cell">{entry.qdrant_score.toFixed(3)}</td>
-                  <td className="mono-cell">{entry.ml_score.toFixed(3)}</td>
+                  <td className="mono-cell num">{entry.qdrant_score.toFixed(3)}</td>
+                  <td className="mono-cell num">{entry.ml_score.toFixed(3)}</td>
                   <td>
                     <div className="tag-list">
                       {entry.pii_entities.map((ent) => (
@@ -117,7 +115,7 @@ export function ThreatLogTable({ logs }: ThreatLogTableProps) {
                   <td>
                     <ActionBadge action={entry.action_taken} />
                   </td>
-                  <td className="mono-cell">
+                  <td className="mono-cell num">
                     {entry.latency_ms !== null
                       ? `${entry.latency_ms.toFixed(1)} ms`
                       : "—"}

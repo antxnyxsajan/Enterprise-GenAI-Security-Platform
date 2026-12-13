@@ -18,30 +18,35 @@ export function Dashboard({ telemetry }: DashboardProps) {
 
   return (
     <section aria-label="Security Telemetry Dashboard" className="dashboard-stack">
-      <div className="kpi-grid">
-        <div className="panel-card">
+      <div className="kpi-strip">
+        <div className="kpi-cell">
           <div className="kpi-label">Total Requests</div>
           <div className="kpi-value">{stats?.total ?? (loading ? "…" : 0)}</div>
         </div>
-        <div className="panel-card">
-          <div className="kpi-label">Allowed</div>
-          <div className="kpi-value" style={{ color: "var(--success)" }}>
-            {stats?.allowed ?? 0}
+        <div className="kpi-cell">
+          <div className="kpi-label">
+            <span className="kpi-dot" style={{ backgroundColor: "var(--success)" }} />
+            Allowed
           </div>
+          <div className="kpi-value">{stats?.allowed ?? 0}</div>
         </div>
-        <div className="panel-card">
-          <div className="kpi-label">Sanitized / Redacted</div>
-          <div className="kpi-value" style={{ color: "var(--accent)" }}>
+        <div className="kpi-cell">
+          <div className="kpi-label">
+            <span className="kpi-dot" style={{ backgroundColor: "var(--accent)" }} />
+            Sanitized / Redacted
+          </div>
+          <div className="kpi-value">
             {(stats?.sanitized ?? 0) + (stats?.output_redacted ?? 0)}
           </div>
         </div>
-        <div className="panel-card">
-          <div className="kpi-label">Blocked / Banned</div>
-          <div className="kpi-value" style={{ color: "var(--danger)" }}>
-            {deniedCount}
+        <div className="kpi-cell">
+          <div className="kpi-label">
+            <span className="kpi-dot" style={{ backgroundColor: "var(--danger)" }} />
+            Blocked / Banned
           </div>
+          <div className="kpi-value">{deniedCount}</div>
         </div>
-        <div className="panel-card">
+        <div className="kpi-cell">
           <div className="kpi-label">Block Rate</div>
           <div className="kpi-value">
             {stats ? `${(stats.block_rate * 100).toFixed(1)}%` : "0.0%"}

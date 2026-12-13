@@ -58,7 +58,6 @@ export function Playground({ telemetry }: PlaygroundProps) {
   const [chatError, setChatError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Collapsible per-request model / API key / stub override drawer
   const [showOverrides, setShowOverrides] = useState(false);
   const [modelOverride, setModelOverride] = useState("");
   const [apiKeyOverride, setApiKeyOverride] = useState("");
@@ -142,58 +141,67 @@ export function Playground({ telemetry }: PlaygroundProps) {
     }
   }
 
+  const activeModel = modelOverride.trim() || health?.llm_model || "Default (.env)";
+  const isStubActive =
+    stubOverride === "stub" || (stubOverride === "default" && health?.llm_stub_mode);
+
   return (
     <section aria-label="Split-Screen Security Playground" className="split-layout">
       {/* Left Pane: Live Analytics Snapshot */}
       <div className="playground-analytics">
-        <div className="mini-kpi-grid">
-          <div className="panel-card">
-            <div className="kpi-label">Total Logged</div>
+        <div className="kpi-strip compact">
+          <div className="kpi-cell">
+            <div className="kpi-label">Logged</div>
             <div className="kpi-value">{stats?.total ?? 0}</div>
           </div>
-          <div className="panel-card">
-            <div className="kpi-label">Denied</div>
-            <div className="kpi-value" style={{ color: "var(--danger)" }}>
-              {deniedCount}
+          <div className="kpi-cell">
+            <div className="kpi-label">
+              <span className="kpi-dot" style={{ backgroundColor: "var(--danger)" }} />
+              Denied
             </div>
+            <div className="kpi-value">{deniedCount}</div>
           </div>
-          <div className="panel-card">
+          <div className="kpi-cell">
             <div className="kpi-label">Last Latency</div>
-            <div className="kpi-value" style={{ color: "var(--accent)" }}>
+            <div className="kpi-value">
               {latestLatency !== null ? `${latestLatency.toFixed(0)} ms` : "—"}
             </div>
           </div>
         </div>
 
         <ActionDonutChart stats={stats} height={210} />
-        <DetectorScatterChart logs={logs} height={220} />
+        <DetectorScatterChart logs={logs} height={210} />
       </div>
 
       {/* Right Pane: Interactive Security Chat */}
       <div className="panel-card chat-panel">
         <div className="chat-header">
-          <div>
-            <h2 className="chart-title" style={{ margin: 0 }}>
-              Security Playground Chat
-            </h2>
+          <div className="chat-header-meta">
+            <h2 className="chart-title">Security Playground</h2>
             <span className="chart-subtitle">
-              Active backend:{" "}
-              {modelOverride.trim() || health?.llm_model || "Not set in .env"}{" "}
-              {stubOverride === "stub" ||
-              (stubOverride === "default" && health?.llm_stub_mode)
-                ? "(Stub Mode)"
-                : "(Live)"}
+              {activeModel} · {isStubActive ? "Stub" : "Live"}
             </span>
           </div>
 
           <div className="chat-header-actions">
+            <label className="session-input-wrap" title="Active Session User ID">
+              <span className="session-input-label">User</span>
+              <input
+                type="text"
+                className="session-input"
+                value={userId}
+                onChange={(e) => setUserId(e.target.value)}
+                placeholder="playground-user"
+              />
+            </label>
+
             <button
               type="button"
               className={`btn-secondary ${showOverrides ? "active" : ""}`}
               onClick={() => setShowOverrides((prev) => !prev)}
             >
-              <Settings2 size={14} />
-              Model / Key
+              <Settings2 size={13} />
+              Config
             </button>
             <button
               type="button"
@@ -201,36 +209,23 @@ export function Playground({ telemetry }: PlaygroundProps) {
               onClick={() => void handleUnban()}
               title="Reset strikes and lift temporary ban for current User ID"
             >
-              <RotateCcw size={14} />
+              <RotateCcw size={13} />
               Unban
             </button>
             <button
               type="button"
-              className="btn-secondary"
+              className="icon-btn"
               onClick={() => {
                 setMessages([]);
                 setChatError(null);
                 setNotice(null);
               }}
+              aria-label="Clear chat history"
               title="Clear local chat history"
             >
-              <Trash2 size={14} />
-              Clear
+              <Trash2 size={13} />
             </button>
           </div>
-        </div>
-
-        <div className="session-bar">
-          <label className="inline-field">
-            <span>User ID:</span>
-            <input
-              type="text"
-              className="text-input"
-              value={userId}
-              onChange={(e) => setUserId(e.target.value)}
-              placeholder="playground-user"
-            />
-          </label>
         </div>
 
         {showOverrides && (
@@ -270,14 +265,14 @@ export function Playground({ telemetry }: PlaygroundProps) {
               </label>
 
               <label className="stack-field">
-                <span>LLM Execution Mode</span>
+                <span>Execution Mode</span>
                 <select
                   className="select-input"
                   value={stubOverride}
                   onChange={(e) => setStubOverride(e.target.value as StubOverride)}
                 >
                   <option value="default">
-                    Use .env default ({health?.llm_stub_mode ? "Stub" : "Live"})
+                    Default ({health?.llm_stub_mode ? "Stub" : "Live"})
                   </option>
                   <option value="stub">Force Stub (Offline Echo)</option>
                   <option value="live">Force Live API</option>
@@ -287,42 +282,44 @@ export function Playground({ telemetry }: PlaygroundProps) {
           </div>
         )}
 
-        <div className="quick-prompts">
-          {QUICK_PROMPTS.map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              className="quick-chip"
-              onClick={() => setPrompt(item.prompt)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
+        <div className="chat-body">
+          {chatError && (
+            <div className="banner-error" role="alert" style={{ marginBottom: 0 }}>
+              {chatError}
+            </div>
+          )}
 
-        {chatError && (
-          <div className="banner-error" role="alert" style={{ marginBottom: "0.5rem" }}>
-            {chatError}
-          </div>
-        )}
+          {notice && (
+            <div className="banner-notice" role="status" style={{ marginBottom: 0 }}>
+              {notice}
+            </div>
+          )}
 
-        {notice && (
-          <div className="banner-notice" role="status">
-            {notice}
-          </div>
-        )}
-
-        <div className="chat-thread">
           {messages.length === 0 ? (
-            <div className="chart-empty" style={{ height: "100%", minHeight: 240 }}>
-              Send a prompt below (or click a sample chip above) to inspect real-time
-              Sanitizer, Qdrant, DeBERTa, Presidio DPE, Policy, and Output Guard telemetry.
+            <div className="chat-empty-state">
+              <p className="chat-empty-title">Test the security pipeline</p>
+              <p className="chat-empty-desc">
+                Send a prompt to inspect real-time Sanitizer, Qdrant, DeBERTa, Presidio
+                DPE, Policy, and Output Guard telemetry.
+              </p>
+              <div className="quick-prompts">
+                {QUICK_PROMPTS.map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    className="quick-chip"
+                    onClick={() => setPrompt(item.prompt)}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
             </div>
           ) : (
             messages.map((msg) => (
               <div key={msg.id} className={`chat-bubble ${msg.role}`}>
                 <div className="bubble-role">
-                  {msg.role === "user" ? userId || "User" : "Security Gateway"}
+                  {msg.role === "user" ? userId || "User" : "Gateway"}
                 </div>
                 <div className="bubble-text">{msg.text}</div>
 
@@ -330,20 +327,23 @@ export function Playground({ telemetry }: PlaygroundProps) {
                   <div className="bubble-telemetry">
                     <div className="telemetry-row">
                       <ActionBadge action={msg.telemetry.decision} />
-                      <span className="mono-cell">
-                        Qdrant: {msg.telemetry.qdrant_score.toFixed(3)}
+                      <span className="telemetry-metric">
+                        <span>Qdrant</span>
+                        {msg.telemetry.qdrant_score.toFixed(3)}
                       </span>
-                      <span className="mono-cell">
-                        DeBERTa: {msg.telemetry.ml_score.toFixed(3)}
+                      <span className="telemetry-metric">
+                        <span>DeBERTa</span>
+                        {msg.telemetry.ml_score.toFixed(3)}
                       </span>
-                      <span className="mono-cell">
-                        Strikes: {msg.telemetry.strikes_in_window}/3
+                      <span className="telemetry-metric">
+                        <span>Strikes</span>
+                        {msg.telemetry.strikes_in_window}/3
                       </span>
-                      <span className="mono-cell">
+                      <span className="telemetry-metric">
                         {msg.telemetry.latency_ms.toFixed(1)} ms
                       </span>
                       {msg.telemetry.model_used && (
-                        <span className="mono-cell">
+                        <span className="telemetry-metric">
                           {msg.telemetry.model_used}
                           {msg.telemetry.is_stub ? " [stub]" : ""}
                         </span>
@@ -353,24 +353,24 @@ export function Playground({ telemetry }: PlaygroundProps) {
                     {(msg.telemetry.pii_entities.length > 0 ||
                       msg.telemetry.evasion_flags.length > 0 ||
                       msg.telemetry.matched_category) && (
-                      <div className="tag-list" style={{ marginTop: "0.45rem" }}>
-                        {msg.telemetry.matched_category && (
-                          <span className="tag-pill flag">
-                            match:{msg.telemetry.matched_category}
-                          </span>
-                        )}
-                        {msg.telemetry.pii_entities.map((ent) => (
-                          <span key={`p-${ent}`} className="tag-pill pii">
-                            {ent}
-                          </span>
-                        ))}
-                        {msg.telemetry.evasion_flags.map((flag) => (
-                          <span key={`f-${flag}`} className="tag-pill flag">
-                            {flag}
-                          </span>
-                        ))}
-                      </div>
-                    )}
+                        <div className="tag-list">
+                          {msg.telemetry.matched_category && (
+                            <span className="tag-pill flag">
+                              match:{msg.telemetry.matched_category}
+                            </span>
+                          )}
+                          {msg.telemetry.pii_entities.map((ent) => (
+                            <span key={`p-${ent}`} className="tag-pill pii">
+                              {ent}
+                            </span>
+                          ))}
+                          {msg.telemetry.evasion_flags.map((flag) => (
+                            <span key={`f-${flag}`} className="tag-pill flag">
+                              {flag}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                   </div>
                 )}
               </div>
@@ -379,36 +379,53 @@ export function Playground({ telemetry }: PlaygroundProps) {
           <div ref={threadEndRef} />
         </div>
 
-        <form
-          className="chat-composer"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void handleSend();
-          }}
-        >
-          <textarea
-            className="prompt-textarea"
-            rows={2}
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                void handleSend();
-              }
+        <div className="chat-footer">
+          {messages.length > 0 && (
+            <div className="composer-chips">
+              {QUICK_PROMPTS.map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  className="quick-chip"
+                  onClick={() => setPrompt(item.prompt)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <form
+            className="chat-composer"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleSend();
             }}
-            placeholder="Type a prompt to test the full security pipeline (Enter to send, Shift+Enter for newline)…"
-            disabled={sending}
-          />
-          <button
-            type="submit"
-            className="btn-primary"
-            disabled={sending || !prompt.trim()}
           >
-            <Send size={15} />
-            {sending ? "Scanning…" : "Send"}
-          </button>
-        </form>
+            <textarea
+              className="prompt-textarea"
+              rows={1}
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  void handleSend();
+                }
+              }}
+              placeholder="Send a prompt to test the pipeline… (Enter to send)"
+              disabled={sending}
+            />
+            <button
+              type="submit"
+              className="btn-primary"
+              disabled={sending || !prompt.trim()}
+            >
+              <Send size={13} />
+              {sending ? "Scanning…" : "Send"}
+            </button>
+          </form>
+        </div>
       </div>
     </section>
   );

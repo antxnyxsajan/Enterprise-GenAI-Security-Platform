@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Activity, MessageSquareCode, RefreshCw, ShieldCheck } from "lucide-react";
+import { Activity, MessageSquareCode, RefreshCw, Shield } from "lucide-react";
 
 import { useTelemetry } from "./hooks/useTelemetry";
 import { Dashboard } from "./pages/Dashboard";
@@ -17,17 +17,16 @@ export function App() {
   return (
     <div className="app-shell">
       <header className="top-nav">
-        <div className="brand">
-          <ShieldCheck size={24} color="#38bdf8" />
-          <div>
-            <div className="brand-title">Enterprise GenAI Security Platform</div>
-            <div className="brand-subtitle">
-              Prompt Firewall • Presidio DPE • Policy Engine • Output Guard
-            </div>
+        <div className="nav-left">
+          <div className="brand">
+            <span className="brand-mark">
+              <Shield size={15} />
+            </span>
+            <span className="brand-title">GenAI Security Gateway</span>
           </div>
-        </div>
 
-        <div className="nav-controls">
+          <span className="nav-divider" aria-hidden="true" />
+
           <div className="tab-group" role="tablist" aria-label="Workspace Views">
             <button
               type="button"
@@ -36,7 +35,7 @@ export function App() {
               className={`tab-btn ${activeTab === "dashboard" ? "active" : ""}`}
               onClick={() => setActiveTab("dashboard")}
             >
-              <Activity size={16} />
+              <Activity size={14} />
               Dashboard
             </button>
             <button
@@ -46,23 +45,27 @@ export function App() {
               className={`tab-btn ${activeTab === "playground" ? "active" : ""}`}
               onClick={() => setActiveTab("playground")}
             >
-              <MessageSquareCode size={16} />
+              <MessageSquareCode size={14} />
               Playground
             </button>
           </div>
+        </div>
 
+        <div className="nav-controls">
           <div className="status-pill" title="Backend Readiness">
-            <span className={`status-dot ${isOnline ? "online" : error ? "offline" : ""}`} />
+            <span
+              className={`status-dot ${isOnline ? "online" : error ? "offline" : ""}`}
+            />
             {isOnline
-              ? `${health.device.toUpperCase()} • ${health.qdrant_signatures} sigs`
+              ? `${health.device.toUpperCase()} · ${health.qdrant_signatures} sigs`
               : "Connecting…"}
           </div>
 
           <button
             type="button"
-            className="tab-btn"
-            style={{ border: "1px solid var(--border)" }}
+            className="icon-btn"
             onClick={() => void refresh()}
+            aria-label="Refresh telemetry"
             title={
               lastUpdated
                 ? `Last updated ${lastUpdated.toLocaleTimeString()}`
@@ -70,7 +73,6 @@ export function App() {
             }
           >
             <RefreshCw size={14} />
-            Refresh
           </button>
         </div>
       </header>

@@ -22,32 +22,32 @@ interface SliceEntry {
   color: string;
 }
 
-export function ActionDonutChart({ stats, height = 250 }: ActionDonutChartProps) {
+export function ActionDonutChart({ stats, height = 240 }: ActionDonutChartProps) {
   const slices: SliceEntry[] = stats
     ? (
-        [
-          { key: "allow", value: stats.allowed },
-          { key: "sanitize_and_allow", value: stats.sanitized },
-          { key: "output_redacted", value: stats.output_redacted },
-          { key: "block", value: stats.blocked },
-          { key: "banned", value: stats.banned },
-          { key: "output_blocked", value: stats.output_blocked },
-        ] as Array<{ key: ActionDecision; value: number }>
-      )
-        .filter((item) => item.value > 0)
-        .map((item) => ({
-          key: item.key,
-          name: ACTION_META[item.key].label,
-          value: item.value,
-          color: ACTION_META[item.key].color,
-        }))
+      [
+        { key: "allow", value: stats.allowed },
+        { key: "sanitize_and_allow", value: stats.sanitized },
+        { key: "output_redacted", value: stats.output_redacted },
+        { key: "block", value: stats.blocked },
+        { key: "banned", value: stats.banned },
+        { key: "output_blocked", value: stats.output_blocked },
+      ] as Array<{ key: ActionDecision; value: number }>
+    )
+      .filter((item) => item.value > 0)
+      .map((item) => ({
+        key: item.key,
+        name: ACTION_META[item.key].label,
+        value: item.value,
+        color: ACTION_META[item.key].color,
+      }))
     : [];
 
   return (
     <div className="panel-card chart-card">
       <div className="chart-header">
-        <h3 className="chart-title">Policy Action Breakdown</h3>
-        <span className="chart-subtitle">Distribution across decisions</span>
+        <h3 className="chart-title">Policy Breakdown</h3>
+        <span className="chart-subtitle">By decision</span>
       </div>
 
       {slices.length === 0 ? (
@@ -62,24 +62,31 @@ export function ActionDonutChart({ stats, height = 250 }: ActionDonutChartProps)
               dataKey="value"
               nameKey="name"
               cx="50%"
-              cy="48%"
-              innerRadius="54%"
-              outerRadius="78%"
-              paddingAngle={3}
+              cy="46%"
+              innerRadius="66%"
+              outerRadius="84%"
+              paddingAngle={2}
+              stroke="none"
             >
               {slices.map((entry) => (
-                <Cell key={entry.key} fill={entry.color} stroke="none" />
+                <Cell key={entry.key} fill={entry.color} />
               ))}
             </Pie>
             <Tooltip
               contentStyle={{
-                backgroundColor: "#0f172a",
-                border: "1px solid #253451",
+                backgroundColor: "#18181b",
+                border: "1px solid rgba(255,255,255,0.12)",
                 borderRadius: "8px",
-                color: "#eef3fb",
+                fontSize: "12px",
+                color: "#f4f4f5",
               }}
+              itemStyle={{ color: "#f4f4f5" }}
             />
-            <Legend wrapperStyle={{ fontSize: "12px", color: "#93a4c3" }} />
+            <Legend
+              iconType="circle"
+              iconSize={7}
+              wrapperStyle={{ fontSize: "11px", color: "#a1a1aa", paddingTop: "6px" }}
+            />
           </PieChart>
         </ResponsiveContainer>
       )}

@@ -30,7 +30,7 @@ function formatTime(iso: string | null, fallbackIndex: number): string {
   });
 }
 
-export function LatencyLineChart({ logs, height = 250 }: LatencyLineChartProps) {
+export function LatencyLineChart({ logs, height = 240 }: LatencyLineChartProps) {
   const chronological = [...logs]
     .reverse()
     .filter((entry) => entry.latency_ms !== null)
@@ -45,8 +45,8 @@ export function LatencyLineChart({ logs, height = 250 }: LatencyLineChartProps) 
   return (
     <div className="panel-card chart-card">
       <div className="chart-header">
-        <h3 className="chart-title">End-to-End Pipeline Latency</h3>
-        <span className="chart-subtitle">Milliseconds per request (last 40)</span>
+        <h3 className="chart-title">Pipeline Latency</h3>
+        <span className="chart-subtitle">Last 40 requests (ms)</span>
       </div>
 
       {chronological.length === 0 ? (
@@ -57,25 +57,32 @@ export function LatencyLineChart({ logs, height = 250 }: LatencyLineChartProps) 
         <ResponsiveContainer width="100%" height={height}>
           <LineChart
             data={chronological}
-            margin={{ top: 8, right: 16, left: 0, bottom: 4 }}
+            margin={{ top: 8, right: 12, left: -8, bottom: 0 }}
           >
-            <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+            <CartesianGrid
+              stroke="rgba(255,255,255,0.06)"
+              vertical={false}
+            />
             <XAxis
               dataKey="time"
-              tick={{ fill: "#93a4c3", fontSize: 11 }}
-              minTickGap={24}
+              tick={{ fill: "#71717a", fontSize: 11 }}
+              axisLine={false}
+              tickLine={false}
+              minTickGap={28}
             />
             <YAxis
-              tick={{ fill: "#93a4c3", fontSize: 11 }}
-              unit=" ms"
-              width={56}
+              tick={{ fill: "#71717a", fontSize: 11 }}
+              axisLine={false}
+              tickLine={false}
+              width={48}
             />
             <Tooltip
               contentStyle={{
-                backgroundColor: "#0f172a",
-                border: "1px solid #253451",
+                backgroundColor: "#18181b",
+                border: "1px solid rgba(255,255,255,0.12)",
                 borderRadius: "8px",
-                color: "#eef3fb",
+                fontSize: "12px",
+                color: "#f4f4f5",
               }}
               formatter={(value: number) => [`${value} ms`, "Latency"]}
             />
@@ -83,9 +90,9 @@ export function LatencyLineChart({ logs, height = 250 }: LatencyLineChartProps) 
               type="monotone"
               dataKey="latencyMs"
               stroke="#38bdf8"
-              strokeWidth={2}
-              dot={{ r: 3, fill: "#38bdf8" }}
-              activeDot={{ r: 5 }}
+              strokeWidth={1.75}
+              dot={false}
+              activeDot={{ r: 4, fill: "#38bdf8", stroke: "#09090b", strokeWidth: 2 }}
             />
           </LineChart>
         </ResponsiveContainer>
