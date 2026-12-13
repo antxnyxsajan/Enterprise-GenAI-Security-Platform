@@ -155,6 +155,9 @@ def create_app(
             spacy_model=getattr(dpe.analyzer, "loaded_model_name", None),
             llm_model=llm.model or None,
             llm_stub_mode=llm.stub_mode,
+            qdrant_threshold=float(firewall.qdrant_threshold),
+            ml_threshold=float(firewall.ml_threshold),
+            max_strikes=int(active_pipeline.input_pipeline.policy_engine.max_strikes),
         )
 
     return app_instance

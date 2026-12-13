@@ -121,3 +121,6 @@ class HealthResponse(BaseModel):
     spacy_model: Optional[str] = None
     llm_model: Optional[str] = None
     llm_stub_mode: bool
+    qdrant_threshold: float
+    ml_threshold: float
+    max_strikes: int

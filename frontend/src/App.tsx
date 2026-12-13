@@ -58,7 +58,9 @@ export function App() {
             />
             {isOnline
               ? `${health.device.toUpperCase()} · ${health.qdrant_signatures} sigs`
-              : "Connecting…"}
+              : error
+                ? "Offline"
+                : "Connecting…"}
           </div>
 
           <button

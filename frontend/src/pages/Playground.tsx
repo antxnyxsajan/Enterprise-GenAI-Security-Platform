@@ -4,8 +4,6 @@ import { Lock, RotateCcw, Send, Settings2, ShieldAlert, Trash2 } from "lucide-re
 
 import { sendChat, unbanSession } from "../api/client";
 import { ActionBadge } from "../components/ActionBadge";
-import { ActionDonutChart } from "../components/ActionDonutChart";
-import { DetectorScatterChart } from "../components/DetectorScatterChart";
 import type { TelemetryState } from "../hooks/useTelemetry";
 import type { ActionDecision, ChatRequest, ChatResponse } from "../types/security";
 
@@ -60,7 +58,6 @@ function extractErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : "Request failed.";
 }
 
-const STORAGE_MESSAGES_KEY = "genai_sec_playground_messages_v1";
 const STORAGE_BANS_KEY = "genai_sec_playground_bans_v1";
 const STORAGE_USER_KEY = "genai_sec_playground_user_v1";
 
@@ -74,11 +71,9 @@ function loadStoredJson<T>(key: string, fallback: T): T {
 }
 
 export function Playground({ telemetry }: PlaygroundProps) {
-  const { stats, logs, health, refresh } = telemetry;
+  const { health, refresh } = telemetry;
 
-  const [messages, setMessages] = useState<ChatMessage[]>(() =>
-    loadStoredJson<ChatMessage[]>(STORAGE_MESSAGES_KEY, [])
-  );
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [prompt, setPrompt] = useState("");
   const [userId, setUserId] = useState(() => {
     try {
@@ -112,14 +107,6 @@ export function Playground({ telemetry }: PlaygroundProps) {
   useEffect(() => {
     threadEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, sending]);
-
-  useEffect(() => {
-    try {
-      window.sessionStorage.setItem(STORAGE_MESSAGES_KEY, JSON.stringify(messages));
-    } catch {
-      // ignore storage quota errors
-    }
-  }, [messages]);
 
   useEffect(() => {
     try {
@@ -162,10 +149,6 @@ export function Playground({ telemetry }: PlaygroundProps) {
 
     return () => window.clearInterval(timer);
   }, [banExpiresByUser]);
-
-  const latestLatency = logs.find((entry) => entry.latency_ms !== null)?.latency_ms ?? null;
-  const deniedCount =
-    (stats?.blocked ?? 0) + (stats?.banned ?? 0) + (stats?.output_blocked ?? 0);
 
   async function handleSend(textToSend?: string) {
     const raw = (textToSend ?? prompt).trim();
@@ -257,38 +240,194 @@ export function Playground({ telemetry }: PlaygroundProps) {
   }
 
   const activeModel = modelOverride.trim() || health?.llm_model || "Default (.env)";
+  const qdrantThreshold = health?.qdrant_threshold ?? 0.85;
+  const mlThreshold = health?.ml_threshold ?? 0.9;
+  const maxStrikes = health?.max_strikes ?? 3;
   const isStubActive =
     stubOverride === "stub" || (stubOverride === "default" && health?.llm_stub_mode);
 
+  const sessionResponses = messages
+    .map((m) => m.telemetry)
+    .filter((t): t is ChatResponse => Boolean(t));
+  const latestTelemetry =
+    sessionResponses.length > 0
+      ? sessionResponses[sessionResponses.length - 1]
+      : null;
+  const avgLatencyMs =
+    sessionResponses.length > 0
+      ? sessionResponses.reduce((sum, t) => sum + t.latency_ms, 0) /
+        sessionResponses.length
+      : null;
+  const sessionDeniedCount = sessionResponses.filter((t) =>
+    isDeniedDecision(t.decision)
+  ).length;
+
   return (
-    <section aria-label="Split-Screen Security Playground" className="split-layout">
-      {/* Left Pane: Live Analytics Snapshot */}
-      <div className="playground-analytics">
+    <section aria-label="Security Playground" className="playground-layout">
+      <aside className="playground-specs" aria-label="Live Security Specs">
         <div className="kpi-strip compact">
           <div className="kpi-cell">
-            <div className="kpi-label">Logged</div>
-            <div className="kpi-value">{stats?.total ?? 0}</div>
+            <div className="kpi-label">Session</div>
+            <div className="kpi-value">{sessionResponses.length}</div>
+          </div>
+          <div className="kpi-cell">
+            <div className="kpi-label">Avg Latency</div>
+            <div className="kpi-value">
+              {avgLatencyMs !== null ? `${avgLatencyMs.toFixed(0)} ms` : "—"}
+            </div>
           </div>
           <div className="kpi-cell">
             <div className="kpi-label">
               <span className="kpi-dot" style={{ backgroundColor: "var(--danger)" }} />
               Denied
             </div>
-            <div className="kpi-value">{deniedCount}</div>
-          </div>
-          <div className="kpi-cell">
-            <div className="kpi-label">Last Latency</div>
-            <div className="kpi-value">
-              {latestLatency !== null ? `${latestLatency.toFixed(0)} ms` : "—"}
-            </div>
+            <div className="kpi-value">{sessionDeniedCount}</div>
           </div>
         </div>
 
-        <ActionDonutChart stats={stats} height={210} />
-        <DetectorScatterChart logs={logs} height={210} />
-      </div>
+        <div className="panel-card spec-card">
+          <div className="spec-card-header">
+            <h3 className="chart-title">Last Evaluation</h3>
+            {latestTelemetry && <ActionBadge action={latestTelemetry.decision} />}
+          </div>
 
-      {/* Right Pane: Interactive Security Chat */}
+          {!latestTelemetry ? (
+            <p className="spec-empty">
+              Send a prompt to inspect real-time latency, detector scores, and redactions.
+            </p>
+          ) : (
+            <div className="spec-body">
+              <div className="spec-metrics-pair">
+                <div className="spec-mini-box">
+                  <span className="spec-label">Latency</span>
+                  <span className="spec-mono-lg">
+                    {latestTelemetry.latency_ms.toFixed(1)} ms
+                  </span>
+                </div>
+                <div className="spec-mini-box">
+                  <span className="spec-label">Strikes</span>
+                  <span
+                    className={`spec-mono-lg${
+                      latestTelemetry.strikes_in_window > 0 ? " danger" : ""
+                    }`}
+                  >
+                    {latestTelemetry.strikes_in_window}/{maxStrikes}
+                  </span>
+                </div>
+              </div>
+
+              <div className="score-meter-group">
+                <div className="score-meter">
+                  <div className="score-meter-top">
+                    <span className="spec-label">Qdrant Similarity</span>
+                    <span className="spec-mono">
+                      {latestTelemetry.qdrant_score.toFixed(3)}{" "}
+                      <span className="spec-thresh">/ {qdrantThreshold.toFixed(2)}</span>
+                    </span>
+                  </div>
+                  <div className="score-track">
+                    <div
+                      className={`score-fill${
+                        latestTelemetry.qdrant_score >= qdrantThreshold ? " warn" : ""
+                      }`}
+                      style={{
+                        width: `${Math.min(100, Math.max(0, latestTelemetry.qdrant_score * 100))}%`,
+                      }}
+                    />
+                    <span
+                      className="score-thresh-mark"
+                      style={{ left: `${Math.min(100, Math.max(0, qdrantThreshold * 100))}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="score-meter">
+                  <div className="score-meter-top">
+                    <span className="spec-label">DeBERTa Classifier</span>
+                    <span className="spec-mono">
+                      {latestTelemetry.ml_score.toFixed(3)}{" "}
+                      <span className="spec-thresh">/ {mlThreshold.toFixed(2)}</span>
+                    </span>
+                  </div>
+                  <div className="score-track">
+                    <div
+                      className={`score-fill${
+                        latestTelemetry.ml_score >= mlThreshold ? " danger" : ""
+                      }`}
+                      style={{
+                        width: `${Math.min(100, Math.max(0, latestTelemetry.ml_score * 100))}%`,
+                      }}
+                    />
+                    <span
+                      className="score-thresh-mark"
+                      style={{ left: `${Math.min(100, Math.max(0, mlThreshold * 100))}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {(latestTelemetry.pii_entities.length > 0 ||
+                latestTelemetry.evasion_flags.length > 0 ||
+                latestTelemetry.matched_category) && (
+                <div className="tag-list">
+                  {latestTelemetry.matched_category && (
+                    <span className="tag-pill flag">
+                      match:{latestTelemetry.matched_category}
+                    </span>
+                  )}
+                  {latestTelemetry.pii_entities.map((ent) => (
+                    <span key={`spec-p-${ent}`} className="tag-pill pii">
+                      {ent}
+                    </span>
+                  ))}
+                  {latestTelemetry.evasion_flags.map((flag) => (
+                    <span key={`spec-f-${flag}`} className="tag-pill flag">
+                      {flag}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="panel-card spec-card">
+          <div className="spec-card-header">
+            <h3 className="chart-title">Runtime Specs</h3>
+            <span className="chart-subtitle">
+              {isStubActive ? "Stub" : "Live"}
+            </span>
+          </div>
+          <dl className="spec-kv-list">
+            <div className="spec-kv-row">
+              <dt>Model</dt>
+              <dd title={activeModel}>{activeModel}</dd>
+            </div>
+            <div className="spec-kv-row">
+              <dt>Device</dt>
+              <dd>
+                {health ? health.device.toUpperCase() : "—"} ·{" "}
+                {health?.qdrant_signatures ?? 0} sigs
+              </dd>
+            </div>
+            <div className="spec-kv-row">
+              <dt>DPE NER</dt>
+              <dd>{health?.spacy_model || "Default"}</dd>
+            </div>
+            <div className="spec-kv-row">
+              <dt>Thresholds</dt>
+              <dd>
+                Q {qdrantThreshold.toFixed(2)} · ML {mlThreshold.toFixed(2)}
+              </dd>
+            </div>
+            <div className="spec-kv-row">
+              <dt>Ban Limit</dt>
+              <dd>{maxStrikes} strikes</dd>
+            </div>
+          </dl>
+        </div>
+      </aside>
+
       <div className="panel-card chat-panel">
         <div className="chat-header">
           <div className="chat-header-meta">
@@ -398,18 +537,6 @@ export function Playground({ telemetry }: PlaygroundProps) {
         )}
 
         <div className="chat-body">
-          {chatError && (
-            <div className="banner-error" role="alert" style={{ marginBottom: 0 }}>
-              {chatError}
-            </div>
-          )}
-
-          {notice && (
-            <div className="banner-notice" role="status" style={{ marginBottom: 0 }}>
-              {notice}
-            </div>
-          )}
-
           {messages.length === 0 ? (
             <div className="chat-empty-state">
               <p className="chat-empty-title">Test the security pipeline</p>
@@ -450,8 +577,8 @@ export function Playground({ telemetry }: PlaygroundProps) {
                       <span className="strike-pill">
                         <ShieldAlert size={12} />
                         {msg.telemetry.is_banned
-                          ? `BANNED · Strike ${msg.telemetry.strikes_in_window}/3 (${Math.max(1, Math.ceil(msg.telemetry.ban_remaining_seconds))}s)`
-                          : `Strike ${msg.telemetry.strikes_in_window}/3`}
+                          ? `BANNED · Strike ${msg.telemetry.strikes_in_window}/${maxStrikes} (${Math.max(1, Math.ceil(msg.telemetry.ban_remaining_seconds))}s)`
+                          : `Strike ${msg.telemetry.strikes_in_window}/${maxStrikes}`}
                       </span>
                     )}
                   </div>
@@ -475,7 +602,7 @@ export function Playground({ telemetry }: PlaygroundProps) {
                           }`}
                         >
                           <span>Strikes</span>
-                          {msg.telemetry.strikes_in_window}/3
+                          {msg.telemetry.strikes_in_window}/{maxStrikes}
                         </span>
                         <span className="telemetry-metric">
                           {msg.telemetry.latency_ms.toFixed(1)} ms
@@ -555,6 +682,18 @@ export function Playground({ telemetry }: PlaygroundProps) {
                   {item.label}
                 </button>
               ))}
+            </div>
+          )}
+
+          {chatError && (
+            <div className="banner-error composer-feedback" role="alert">
+              {chatError}
+            </div>
+          )}
+
+          {notice && (
+            <div className="banner-notice composer-feedback" role="status">
+              {notice}
             </div>
           )}
 

@@ -57,7 +57,7 @@ export function LatencyLineChart({ logs, height = 240 }: LatencyLineChartProps) 
         <ResponsiveContainer width="100%" height={height}>
           <LineChart
             data={chronological}
-            margin={{ top: 8, right: 12, left: -8, bottom: 0 }}
+            margin={{ top: 8, right: 12, left: 0, bottom: 0 }}
           >
             <CartesianGrid
               stroke="rgba(255,255,255,0.06)"
@@ -65,13 +65,13 @@ export function LatencyLineChart({ logs, height = 240 }: LatencyLineChartProps) 
             />
             <XAxis
               dataKey="time"
-              tick={{ fill: "#71717a", fontSize: 11 }}
+              tick={{ fill: "#8b8b94", fontSize: 11 }}
               axisLine={false}
               tickLine={false}
               minTickGap={28}
             />
             <YAxis
-              tick={{ fill: "#71717a", fontSize: 11 }}
+              tick={{ fill: "#8b8b94", fontSize: 11 }}
               axisLine={false}
               tickLine={false}
               width={48}

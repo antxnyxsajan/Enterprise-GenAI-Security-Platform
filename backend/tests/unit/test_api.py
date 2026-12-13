@@ -103,6 +103,9 @@ class TestFastAPIEndpoints(unittest.TestCase):
             self.assertEqual(body["qdrant_signatures"], 30)
             self.assertEqual(body["llm_model"], "test/model")
             self.assertTrue(body["llm_stub_mode"])
+            self.assertIn("qdrant_threshold", body)
+            self.assertIn("ml_threshold", body)
+            self.assertEqual(body["max_strikes"], 3)
         writer.close()
 
     def test_chat_allow_sanitize_and_background_logging(self):

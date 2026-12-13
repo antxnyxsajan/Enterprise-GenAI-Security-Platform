@@ -67,6 +67,9 @@ export interface HealthResponse {
   spacy_model: string | null;
   llm_model: string | null;
   llm_stub_mode: boolean;
+  qdrant_threshold: number;
+  ml_threshold: number;
+  max_strikes: number;
 }
 
 export interface UnbanResponse {

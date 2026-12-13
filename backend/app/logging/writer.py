@@ -43,13 +43,21 @@ def build_threat_log_payload(
     }
 
 
+def _safe_logged_prompt(sanitization, dpe, policy) -> str:
+    """Return a PII/secret-safe prompt string for persistent ThreatLog storage."""
+    if "user_currently_banned" in policy.reasons:
+        return "[REDACTED — SESSION BANNED]"
+    return dpe.anonymized_text or policy.effective_prompt or sanitization.cleaned_text
+
+
 def build_payload_from_evaluation(evaluation, user_id: str) -> Dict[str, Any]:
     """Extracts a pre-formatted ThreatLog payload from an InputSecurityEvaluation."""
     policy = evaluation.policy
+    safe_prompt = _safe_logged_prompt(evaluation.sanitization, evaluation.dpe, policy)
     return build_threat_log_payload(
         user_id=user_id,
-        original_prompt=evaluation.sanitization.original_text,
-        sanitized_prompt=policy.effective_prompt or evaluation.sanitization.cleaned_text,
+        original_prompt=safe_prompt,
+        sanitized_prompt=safe_prompt,
         qdrant_score=policy.qdrant_score,
         ml_score=policy.ml_score,
         combined_score=policy.combined_score,
@@ -67,6 +75,7 @@ def build_payload_from_chat_result(chat_result) -> Dict[str, Any]:
     'output_redacted') override the input decision in ThreatLog immediately.
     """
     policy = chat_result.policy
+    safe_prompt = _safe_logged_prompt(chat_result.sanitization, chat_result.dpe, policy)
     redacted_entities = list(policy.pii_entities)
     if chat_result.output_guard is not None:
         for ent in chat_result.output_guard.redacted_entities:
@@ -81,8 +90,8 @@ def build_payload_from_chat_result(chat_result) -> Dict[str, Any]:
 
     return build_threat_log_payload(
         user_id=chat_result.user_id,
-        original_prompt=chat_result.sanitization.original_text,
-        sanitized_prompt=policy.effective_prompt or chat_result.sanitization.cleaned_text,
+        original_prompt=safe_prompt,
+        sanitized_prompt=safe_prompt,
         qdrant_score=policy.qdrant_score,
         ml_score=policy.ml_score,
         combined_score=policy.combined_score,

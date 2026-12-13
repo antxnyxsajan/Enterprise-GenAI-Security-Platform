@@ -1,4 +1,3 @@
-import { ActionDonutChart } from "../components/ActionDonutChart";
 import { DetectorScatterChart } from "../components/DetectorScatterChart";
 import { LatencyLineChart } from "../components/LatencyLineChart";
 import { ThreatLogTable } from "../components/ThreatLogTable";
@@ -9,7 +8,7 @@ interface DashboardProps {
 }
 
 export function Dashboard({ telemetry }: DashboardProps) {
-  const { stats, logs, loading } = telemetry;
+  const { stats, logs, health, loading } = telemetry;
 
   const deniedCount =
     (stats?.blocked ?? 0) +
@@ -55,9 +54,12 @@ export function Dashboard({ telemetry }: DashboardProps) {
       </div>
 
       <div className="charts-grid">
-        <ActionDonutChart stats={stats} />
         <LatencyLineChart logs={logs} />
-        <DetectorScatterChart logs={logs} />
+        <DetectorScatterChart
+          logs={logs}
+          qdrantThreshold={health?.qdrant_threshold}
+          mlThreshold={health?.ml_threshold}
+        />
       </div>
 
       <ThreatLogTable logs={logs} />

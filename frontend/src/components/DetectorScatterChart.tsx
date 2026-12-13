@@ -16,6 +16,8 @@ import type { ThreatLogEntry } from "../types/security";
 interface DetectorScatterChartProps {
   logs: ThreatLogEntry[];
   height?: number;
+  qdrantThreshold?: number;
+  mlThreshold?: number;
 }
 
 interface ScatterPoint {
@@ -28,18 +30,19 @@ interface ScatterPoint {
 export function DetectorScatterChart({
   logs,
   height = 240,
+  qdrantThreshold = 0.85,
+  mlThreshold = 0.9,
 }: DetectorScatterChartProps) {
   const safePoints: ScatterPoint[] = [];
   const flaggedPoints: ScatterPoint[] = [];
 
   for (const entry of logs) {
+    const safePrompt = entry.sanitized_prompt || entry.original_prompt;
     const point: ScatterPoint = {
       qdrant: Number(entry.qdrant_score.toFixed(3)),
       ml: Number(entry.ml_score.toFixed(3)),
       prompt:
-        entry.original_prompt.length > 50
-          ? `${entry.original_prompt.slice(0, 50)}…`
-          : entry.original_prompt,
+        safePrompt.length > 50 ? `${safePrompt.slice(0, 50)}…` : safePrompt,
       action: entry.action_taken,
     };
 
@@ -69,14 +72,14 @@ export function DetectorScatterChart({
         </div>
       ) : (
         <ResponsiveContainer width="100%" height={height}>
-          <ScatterChart margin={{ top: 8, right: 12, left: -12, bottom: 4 }}>
+          <ScatterChart margin={{ top: 8, right: 12, left: 0, bottom: 4 }}>
             <CartesianGrid stroke="rgba(255,255,255,0.06)" />
             <XAxis
               type="number"
               dataKey="qdrant"
               name="Qdrant"
               domain={[0, 1]}
-              tick={{ fill: "#71717a", fontSize: 11 }}
+              tick={{ fill: "#8b8b94", fontSize: 11 }}
               axisLine={false}
               tickLine={false}
             />
@@ -85,20 +88,20 @@ export function DetectorScatterChart({
               dataKey="ml"
               name="DeBERTa"
               domain={[0, 1]}
-              tick={{ fill: "#71717a", fontSize: 11 }}
+              tick={{ fill: "#8b8b94", fontSize: 11 }}
               axisLine={false}
               tickLine={false}
               width={40}
             />
             <ZAxis range={[36, 36]} />
             <ReferenceLine
-              x={0.85}
+              x={qdrantThreshold}
               stroke="rgba(251, 191, 36, 0.45)"
               strokeDasharray="3 3"
               ifOverflow="extendDomain"
             />
             <ReferenceLine
-              y={0.9}
+              y={mlThreshold}
               stroke="rgba(244, 63, 94, 0.45)"
               strokeDasharray="3 3"
               ifOverflow="extendDomain"
