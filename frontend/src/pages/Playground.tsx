@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import axios from "axios";
-import { RotateCcw, Send, Settings2, Trash2 } from "lucide-react";
+import { Lock, RotateCcw, Send, Settings2, ShieldAlert, Trash2 } from "lucide-react";
 
 import { sendChat, unbanSession } from "../api/client";
 import { ActionBadge } from "../components/ActionBadge";
 import { ActionDonutChart } from "../components/ActionDonutChart";
 import { DetectorScatterChart } from "../components/DetectorScatterChart";
 import type { TelemetryState } from "../hooks/useTelemetry";
-import type { ChatRequest, ChatResponse } from "../types/security";
+import type { ActionDecision, ChatRequest, ChatResponse } from "../types/security";
 
 interface PlaygroundProps {
   telemetry: TelemetryState;
@@ -17,7 +17,19 @@ interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   text: string;
+  blocked?: boolean;
   telemetry?: ChatResponse;
+}
+
+function isDeniedDecision(decision?: ActionDecision): boolean {
+  return decision === "block" || decision === "banned" || decision === "output_blocked";
+}
+
+function formatCountdown(totalSeconds: number): string {
+  const clamped = Math.max(0, Math.ceil(totalSeconds));
+  const mins = Math.floor(clamped / 60);
+  const secs = clamped % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
 type StubOverride = "default" | "stub" | "live";
@@ -48,12 +60,33 @@ function extractErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : "Request failed.";
 }
 
+const STORAGE_MESSAGES_KEY = "genai_sec_playground_messages_v1";
+const STORAGE_BANS_KEY = "genai_sec_playground_bans_v1";
+const STORAGE_USER_KEY = "genai_sec_playground_user_v1";
+
+function loadStoredJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export function Playground({ telemetry }: PlaygroundProps) {
   const { stats, logs, health, refresh } = telemetry;
 
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>(() =>
+    loadStoredJson<ChatMessage[]>(STORAGE_MESSAGES_KEY, [])
+  );
   const [prompt, setPrompt] = useState("");
-  const [userId, setUserId] = useState("playground-user");
+  const [userId, setUserId] = useState(() => {
+    try {
+      return window.sessionStorage.getItem(STORAGE_USER_KEY) || "playground-user";
+    } catch {
+      return "playground-user";
+    }
+  });
   const [sending, setSending] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -63,12 +96,72 @@ export function Playground({ telemetry }: PlaygroundProps) {
   const [apiKeyOverride, setApiKeyOverride] = useState("");
   const [apiBaseOverride, setApiBaseOverride] = useState("");
   const [stubOverride, setStubOverride] = useState<StubOverride>("default");
+  const [banExpiresByUser, setBanExpiresByUser] = useState<Record<string, number>>(() =>
+    loadStoredJson<Record<string, number>>(STORAGE_BANS_KEY, {})
+  );
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const threadEndRef = useRef<HTMLDivElement | null>(null);
+
+  const activeUser = userId.trim() || "playground-user";
+  const activeBanExpiry = banExpiresByUser[activeUser] ?? 0;
+  const banRemainingSeconds =
+    activeBanExpiry > nowMs ? Math.ceil((activeBanExpiry - nowMs) / 1000) : 0;
+  const isUserBanned = banRemainingSeconds > 0;
 
   useEffect(() => {
     threadEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, sending]);
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(STORAGE_MESSAGES_KEY, JSON.stringify(messages));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [messages]);
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(STORAGE_BANS_KEY, JSON.stringify(banExpiresByUser));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [banExpiresByUser]);
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(STORAGE_USER_KEY, userId);
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    const hasActiveBan = Object.values(banExpiresByUser).some((exp) => exp > Date.now());
+    if (!hasActiveBan) {
+      return;
+    }
+
+    const timer = window.setInterval(() => {
+      const current = Date.now();
+      setNowMs(current);
+      setBanExpiresByUser((prev) => {
+        const next: Record<string, number> = {};
+        let changed = false;
+        for (const [uid, expiry] of Object.entries(prev)) {
+          if (expiry > current) {
+            next[uid] = expiry;
+          } else {
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [banExpiresByUser]);
 
   const latestLatency = logs.find((entry) => entry.latency_ms !== null)?.latency_ms ?? null;
   const deniedCount =
@@ -76,7 +169,7 @@ export function Playground({ telemetry }: PlaygroundProps) {
 
   async function handleSend(textToSend?: string) {
     const raw = (textToSend ?? prompt).trim();
-    if (!raw || sending) {
+    if (!raw || sending || isUserBanned) {
       return;
     }
 
@@ -96,7 +189,7 @@ export function Playground({ telemetry }: PlaygroundProps) {
 
     const payload: ChatRequest = {
       prompt: raw,
-      user_id: userId.trim() || "playground-user",
+      user_id: activeUser,
     };
     if (modelOverride.trim()) {
       payload.model = modelOverride.trim();
@@ -115,13 +208,27 @@ export function Playground({ telemetry }: PlaygroundProps) {
 
     try {
       const res = await sendChat(payload);
+      const isDenied = isDeniedDecision(res.decision);
+      if (res.is_banned && res.ban_remaining_seconds > 0) {
+        const current = Date.now();
+        setNowMs(current);
+        setBanExpiresByUser((prev) => ({
+          ...prev,
+          [activeUser]: current + res.ban_remaining_seconds * 1000,
+        }));
+      }
       const assistantMsg: ChatMessage = {
         id: `bot-${Date.now()}-${Math.random().toString(16).slice(2)}`,
         role: "assistant",
         text: res.response,
+        blocked: isDenied,
         telemetry: res,
       };
-      setMessages((prev) => [...prev, assistantMsg]);
+      setMessages((prev) =>
+        prev
+          .map((m) => (m.id === userMsg.id && isDenied ? { ...m, blocked: true } : m))
+          .concat(assistantMsg)
+      );
       await refresh();
     } catch (err) {
       setChatError(extractErrorMessage(err));
@@ -131,10 +238,18 @@ export function Playground({ telemetry }: PlaygroundProps) {
   }
 
   async function handleUnban() {
-    const targetUser = userId.trim() || "playground-user";
+    const targetUser = activeUser;
     setChatError(null);
     try {
       await unbanSession(targetUser);
+      setBanExpiresByUser((prev) => {
+        if (!(targetUser in prev)) {
+          return prev;
+        }
+        const next = { ...prev };
+        delete next[targetUser];
+        return next;
+      });
       setNotice(`Cleared strikes & temporary ban for '${targetUser}'.`);
     } catch (err) {
       setChatError(extractErrorMessage(err));
@@ -308,6 +423,7 @@ export function Playground({ telemetry }: PlaygroundProps) {
                     key={item.label}
                     type="button"
                     className="quick-chip"
+                    disabled={isUserBanned}
                     onClick={() => setPrompt(item.prompt)}
                   >
                     {item.label}
@@ -316,43 +432,65 @@ export function Playground({ telemetry }: PlaygroundProps) {
               </div>
             </div>
           ) : (
-            messages.map((msg) => (
-              <div key={msg.id} className={`chat-bubble ${msg.role}`}>
-                <div className="bubble-role">
-                  {msg.role === "user" ? userId || "User" : "Gateway"}
-                </div>
-                <div className="bubble-text">{msg.text}</div>
+            messages.map((msg) => {
+              const isBlockedBubble =
+                Boolean(msg.blocked) || isDeniedDecision(msg.telemetry?.decision);
 
-                {msg.telemetry && (
-                  <div className="bubble-telemetry">
-                    <div className="telemetry-row">
-                      <ActionBadge action={msg.telemetry.decision} />
-                      <span className="telemetry-metric">
-                        <span>Qdrant</span>
-                        {msg.telemetry.qdrant_score.toFixed(3)}
-                      </span>
-                      <span className="telemetry-metric">
-                        <span>DeBERTa</span>
-                        {msg.telemetry.ml_score.toFixed(3)}
-                      </span>
-                      <span className="telemetry-metric">
-                        <span>Strikes</span>
-                        {msg.telemetry.strikes_in_window}/3
-                      </span>
-                      <span className="telemetry-metric">
-                        {msg.telemetry.latency_ms.toFixed(1)} ms
-                      </span>
-                      {msg.telemetry.model_used && (
-                        <span className="telemetry-metric">
-                          {msg.telemetry.model_used}
-                          {msg.telemetry.is_stub ? " [stub]" : ""}
-                        </span>
-                      )}
+              return (
+                <div
+                  key={msg.id}
+                  className={`chat-bubble ${msg.role}${isBlockedBubble ? " blocked" : ""}`}
+                >
+                  <div className="bubble-header-row">
+                    <div className="bubble-role">
+                      {msg.role === "user" ? userId || "User" : "Gateway"}
                     </div>
 
-                    {(msg.telemetry.pii_entities.length > 0 ||
-                      msg.telemetry.evasion_flags.length > 0 ||
-                      msg.telemetry.matched_category) && (
+                    {msg.role === "assistant" && msg.telemetry && isBlockedBubble && (
+                      <span className="strike-pill">
+                        <ShieldAlert size={12} />
+                        {msg.telemetry.is_banned
+                          ? `BANNED · Strike ${msg.telemetry.strikes_in_window}/3 (${Math.max(1, Math.ceil(msg.telemetry.ban_remaining_seconds))}s)`
+                          : `Strike ${msg.telemetry.strikes_in_window}/3`}
+                      </span>
+                    )}
+                  </div>
+                  <div className="bubble-text">{msg.text}</div>
+
+                  {msg.telemetry && (
+                    <div className="bubble-telemetry">
+                      <div className="telemetry-row">
+                        <ActionBadge action={msg.telemetry.decision} />
+                        <span className="telemetry-metric">
+                          <span>Qdrant</span>
+                          {msg.telemetry.qdrant_score.toFixed(3)}
+                        </span>
+                        <span className="telemetry-metric">
+                          <span>DeBERTa</span>
+                          {msg.telemetry.ml_score.toFixed(3)}
+                        </span>
+                        <span
+                          className={`telemetry-metric${
+                            msg.telemetry.strikes_in_window > 0 ? " danger" : ""
+                          }`}
+                        >
+                          <span>Strikes</span>
+                          {msg.telemetry.strikes_in_window}/3
+                        </span>
+                        <span className="telemetry-metric">
+                          {msg.telemetry.latency_ms.toFixed(1)} ms
+                        </span>
+                        {msg.telemetry.model_used && (
+                          <span className="telemetry-metric">
+                            {msg.telemetry.model_used}
+                            {msg.telemetry.is_stub ? " [stub]" : ""}
+                          </span>
+                        )}
+                      </div>
+
+                      {(msg.telemetry.pii_entities.length > 0 ||
+                        msg.telemetry.evasion_flags.length > 0 ||
+                        msg.telemetry.matched_category) && (
                         <div className="tag-list">
                           {msg.telemetry.matched_category && (
                             <span className="tag-pill flag">
@@ -371,15 +509,39 @@ export function Playground({ telemetry }: PlaygroundProps) {
                           ))}
                         </div>
                       )}
-                  </div>
-                )}
-              </div>
-            ))
+                    </div>
+                  )}
+                </div>
+              );
+            })
           )}
           <div ref={threadEndRef} />
         </div>
 
         <div className="chat-footer">
+          {isUserBanned && (
+            <div className="ban-lock-banner" role="alert">
+              <div className="ban-lock-info">
+                <Lock size={14} />
+                <span>
+                  User <code>{activeUser}</code> is temporarily banned
+                </span>
+              </div>
+              <div className="ban-lock-actions">
+                <span className="ban-timer-pill">
+                  Unlocks in {formatCountdown(banRemainingSeconds)}
+                </span>
+                <button
+                  type="button"
+                  className="ban-unban-btn"
+                  onClick={() => void handleUnban()}
+                >
+                  Unban Now
+                </button>
+              </div>
+            </div>
+          )}
+
           {messages.length > 0 && (
             <div className="composer-chips">
               {QUICK_PROMPTS.map((item) => (
@@ -387,6 +549,7 @@ export function Playground({ telemetry }: PlaygroundProps) {
                   key={item.label}
                   type="button"
                   className="quick-chip"
+                  disabled={isUserBanned}
                   onClick={() => setPrompt(item.prompt)}
                 >
                   {item.label}
@@ -396,7 +559,7 @@ export function Playground({ telemetry }: PlaygroundProps) {
           )}
 
           <form
-            className="chat-composer"
+            className={`chat-composer${isUserBanned ? " locked" : ""}`}
             onSubmit={(e) => {
               e.preventDefault();
               void handleSend();
@@ -413,16 +576,20 @@ export function Playground({ telemetry }: PlaygroundProps) {
                   void handleSend();
                 }
               }}
-              placeholder="Send a prompt to test the pipeline… (Enter to send)"
-              disabled={sending}
+              placeholder={
+                isUserBanned
+                  ? `Input locked during temporary ban (${formatCountdown(banRemainingSeconds)} remaining)…`
+                  : "Send a prompt to test the pipeline… (Enter to send)"
+              }
+              disabled={sending || isUserBanned}
             />
             <button
               type="submit"
               className="btn-primary"
-              disabled={sending || !prompt.trim()}
+              disabled={sending || isUserBanned || !prompt.trim()}
             >
-              <Send size={13} />
-              {sending ? "Scanning…" : "Send"}
+              {isUserBanned ? <Lock size={13} /> : <Send size={13} />}
+              {isUserBanned ? "Locked" : sending ? "Scanning…" : "Send"}
             </button>
           </form>
         </div>

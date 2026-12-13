@@ -85,11 +85,12 @@ export function App() {
           </div>
         )}
 
-        {activeTab === "dashboard" ? (
+        <div style={{ display: activeTab === "dashboard" ? "block" : "none" }}>
           <Dashboard telemetry={telemetry} />
-        ) : (
+        </div>
+        <div style={{ display: activeTab === "playground" ? "block" : "none" }}>
           <Playground telemetry={telemetry} />
-        )}
+        </div>
       </main>
     </div>
   );
